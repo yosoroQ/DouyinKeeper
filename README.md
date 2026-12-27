@@ -1,46 +1,48 @@
-﻿# DouyinKeeper
+﻿# DouyinKeeper · 抖音点赞与消息下载器
 
-**A Windows desktop tool that downloads the videos and image posts you liked on Douyin — plus videos shared in your private chats and group chats — filtered by a date range.**
+**把你抖音里点赞过的视频、图文，以及私信/群聊里分享的视频，按时间范围批量下载到本地的 Windows 桌面工具。**
 
-DouyinKeeper fakes nothing: it launches a real Chrome with your Douyin session, lets the page sign and send its own requests, and saves what comes back.
+DouyinKeeper 不伪造签名：它启动一个真实的 Chrome，登录你的账号，读取页面自己发出的请求，再把内容原样取回来。
 
-[中文文档](README.zh-CN.md)
-
-## Features
-
-| | |
-| --- | --- |
-| **Liked-time filter** | Only items you liked between the start and end time, precise to the minute; the list is ordered by like time and scrolling stops automatically before the start time |
-| **Liked videos** | Every video / image post in your "Likes" list, in bulk |
-| **Original streams** | Prefers the H.264 original (`play_addr_h264`) — no re-encoding, no quality loss |
-| **Resolution** | Picks the highest gear where available, measures the real resolution of every file and records it |
-| **Embedded cover** | The cover is written into the MP4 as an iTunes `covr` atom, so Explorer shows a thumbnail — no sidecar jpg |
-| **Image posts** | Every image is saved as jpg with the caption burned onto the bottom |
-| **Resume-friendly** | Existing files are skipped automatically; rerun a different range anytime |
-| **Cache & login** | The likes list is cached; when the session expires a browser QR login is shown |
-| **Logs** | Live log pane in the GUI, plus `run.log` and `manifest.csv` in the output folder |
-
-> Message (group/private chat) download is **experimental** — see below.
+[English](README.EN.md)
 
 ---
 
-## Screenshot
+## 功能一览
+
+| | |
+| --- | --- |
+| **按点赞时间筛选** | 只下你在开始时间 ~ 结束时间之间点赞的作品，精确到分钟；喜欢列表按点赞时间倒序，翻到开始时间之前会自动停止滚动 |
+| **点赞视频** | 你「喜欢」列表里的视频、图文，批量下载 |
+| **视频原流** | 优先 H.264 原流（`play_addr_h264`），不重编码，画质不掉 |
+| **高清画质** | 同分辨率下优先更高等档位，逐条实测分辨率并记入清单 |
+| **内嵌封面** | 封面写进 MP4（iTunes `covr`），资源管理器直接显示缩略图，不额外生成 jpg |
+| **图集处理** | 图文作品的每张图存为 jpg，标题烧录在图底部 |
+| **断点续跑** | 已存在的文件自动跳过；换日期区间、中断重跑都方便 |
+| **缓存与登录** | 点赞列表可缓存复用；登录失效时会弹出浏览器二维码 |
+| **详细日志** | 界面日志框实时输出；输出目录同时保存 `run.log` 和 `manifest.csv` |
+
+> 消息（群聊/私聊分享）下载目前是**实验性**功能，见下文「消息下载」。
+
+---
+
+## 截图
 
 ![DouyinKeeper 桌面客户端](http://qny.expressisland.cn/2026/20261227200442366.png)
 
 ---
 
-## Download
+## 下载
 
-**Windows x64 — [⬇ DouyinKeeper.exe](https://github.com/yosoroQ/DouyinKeeper/releases/download/v1.0.0/DouyinKeeper.exe)** (~9 MB)
+**Windows x64 — [⬇ DouyinKeeper.exe](https://github.com/yosoroQ/DouyinKeeper/releases/download/v1.0.0/DouyinKeeper.exe)**（约 9 MB）
 
-`DouyinKeeper.exe` is a tiny launcher: drop it in the project root or `exe\`, set up the Python environment below, then double-click.
+`DouyinKeeper.exe` 是轻量启动器：把它放到项目根目录或 `exe\` 里，按下面步骤装好 Python 环境后双击即可。
 
 ---
 
-## Install & run
+## 安装与运行
 
-Requires Windows 10/11, Python 3.10+ (tested on 3.14), and Chrome installed.
+需要 Windows 10/11、Python 3.10+（已在 3.14 上测试）、本机 Chrome。
 
 ```bat
 python -m venv .venv
@@ -48,110 +50,112 @@ python -m venv .venv
 .venv\Scripts\python code\douyin_gui.py
 ```
 
-For a desktop shortcut, launch `code\douyin_gui.py` with `.venv\Scripts\pythonw.exe`.
+也可以把 `code\douyin_gui.py` 用 `.venv\Scripts\pythonw.exe` 启动，做成桌面快捷方式。
 
-On first run the app opens Douyin — scan the QR code if you are not logged in. The session is stored in `code\chrome_profile_login` and reused afterwards.
+**第一次运行时**：程序会打开抖音，若未登录请在窗口里扫码登录（登录态会保存在 `code\chrome_profile_login`，之后复用）。
 
----
-
-## Usage
-
-1. Open the client;
-2. Pick **start / end date and time** (`YYYY-MM-DD` + `HH:MM`; the end minute is inclusive) or use a quick button;
-3. Choose the output folder (default `C:\Users\yo\Desktop\code`);
-4. Tick **Re-fetch likes list** to refresh the cached list, or leave it unticked to reuse the cache;
-5. Click **Start**. The log pane shows progress; a summary pops up when done.
-
-Output layout:
-
-```
-videos_<start>_<end>\
-├── videos\        mp4 files (embedded cover)
-├── images\        jpg files for image posts (caption burned in)
-├── manifest.csv   date / author / caption / link / resolution / status
-├── summary.txt    totals
-└── run.log        full run log
-```
-
-File names: `published_at_author_caption.mp4` (filename time is the publish time; filtering uses the like time).
-
-> Note: the likes API gives no per-item like timestamp, only a page-level `max_cursor` (ms); the tool uses it as the like-time boundary for each page, so the page on a window edge may include a few extra items.
+> 需要驱动浏览器，所以电脑上要装 Chrome（`playwright` 会自动使用系统 Chrome，无需另外下载浏览器）。
 
 ---
 
-## Messages (group / private chats) — experimental
+## 使用方法
 
-`code\douyin_msg_demo.py` opens a conversation in Douyin's message panel and downloads the shared videos/image posts in a date range:
+1. 双击打开客户端（或运行上面的命令）；
+2. 填写 **开始日期 / 开始时间** 和 **结束日期 / 结束时间**（日期 `YYYY-MM-DD`，时间 `HH:MM`；例如 2026-12-27 13:00 ～ 18:00，结束时间含该分钟），或用快捷按钮；
+3. 选择输出目录（默认 `C:\Users\yo\Desktop\code`）；
+4. 需要刷新点赞列表时勾选「重新抓取点赞列表」；否则直接用上次的缓存（快）；
+5. 点「开始下载」，日志框实时显示进度，完成后弹出结果摘要。
+
+输出目录结构：
+
+```
+点赞视频_<开始日期>_<结束日期>\
+├── videos\        视频 mp4（内嵌封面）
+├── images\        图集 jpg（标题烧录在底部）
+├── manifest.csv   每个作品的 时间/作者/文案/链接/分辨率/状态
+├── summary.txt    统计摘要
+└── run.log        本次运行的完整日志
+```
+
+文件名格式：`发布时间_作者_文案截断.mp4`（文件名里的时间是视频发布时间；筛选按点赞时间）。
+
+> 说明：喜欢列表接口没有给每条视频的精确点赞时间，只给了每页的 `max_cursor`（毫秒时间戳）；本工具用它作为该页的点赞时间边界来筛选，因此时间窗口边界那一页可能多带几条。
+
+---
+
+## 消息（群聊 / 私聊）下载（实验性）
+
+`code\douyin_msg_demo.py` 可以打开抖音「消息」里的一个会话，按时间范围下载里面分享的视频/图文：
 
 ```bat
-.venv\Scripts\python code\douyin_msg_demo.py --group "青年大学习" --start 2026-12-21 --end 2026-12-27 --out "C:\Users\yo\Desktop\code\群聊_青年大学习"
+.venv\Scripts\python code\douyin_msg_demo.py --group "青年大学习" --start 2026-12-21 --end 2026-12-27 --out "C:\Users\yo\Desktop\code\消息_青年大学习"
 ```
 
-- It opens the "Messages" side panel, clicks the conversation, and scrolls up to load history;
-- Message data comes from `imapi.douyin.com` protobuf responses, decoded by a tiny wire-format parser (`msg_proto.py`) that yields **millisecond timestamps** and the shared item IDs;
-- The UI labels ("周一", "昨天", "12-20", "13 min ago") therefore don't matter for filtering — real timestamps are used;
-- `--shard i --shards n` can split the work (each shard needs a logged-in browser profile).
+- 会打开右侧「私信」面板、点进对应群聊，向上滚动加载历史；
+- 消息数据来自 `imapi.douyin.com` 的 protobuf 响应，脚本用小解析器（`msg_proto.py`）读出**精确到毫秒的时间戳**和分享的作品 ID；
+- 所以界面上显示的「周一 / 昨天 / 12-20 / 13 分钟前」不影响筛选——用的是接口返回的真实时间；
+- 支持 `--shard i --shards n` 分片（需要各自可登录的浏览器配置）。
 
-**Known issues**: some shared pages don't expose details (image pages, risk control, region locks) and are skipped as failures; opening too many video pages quickly may trigger anti-bot checks. Treat this feature as a work in progress.
+**已知问题**：部分分享页拿不到视频详情（图文页、风控、区域限制等）会被记为失败跳过；连续大量打开视频页可能触发风控，建议慢一点、分批跑。此功能还在打磨中，欢迎提 issue。
 
 ---
 
-## Source layout
+## 从源码 / 目录结构
 
 ```
 DouyinKeeper\
-├── README.md               English docs
-├── README.zh-CN.md         Chinese docs
-├── BLOG.md / BLOG.html     development notes
+├── README.md               中文文档（默认）
+├── README.EN.md            英文文档
+├── BLOG.md / BLOG.html     开发手记
 ├── LICENSE                 MIT
-├── screenshot\main.png     GUI first screen
+├── screenshot\main.png     客户端首页截图
 └── code\
-    ├── douyin_gui.py       Tkinter desktop UI
-    ├── douyin_run.py       main pipeline: filter → download → manifest
-    ├── douyin_likes.py     browser scraping, stream pick, cover/resolution helpers
-    ├── finalize.py         scans files, builds manifest/summary
-    ├── douyin_msg_demo.py  chat download (experimental)
-    ├── msg_proto.py        minimal protobuf parser for chat messages
-    ├── transcode_hevc.py   HEVC → H.264 utility (optional)
-    ├── embed_covers.py     embed existing cover jpgs into mp4s
-    ├── backfill_covers.py  fetch cover jpgs for an existing folder
-    ├── redownload_h264.py  re-download H.264 originals
+    ├── douyin_gui.py       桌面界面（Tkinter）
+    ├── douyin_run.py       下载主流程：过滤 → 下载 → 写清单
+    ├── douyin_likes.py     浏览器采集、选流、封面/分辨率工具
+    ├── finalize.py         扫描落盘文件、核对结果、生成清单/摘要
+    ├── douyin_msg_demo.py  消息群聊下载（实验性）
+    ├── msg_proto.py        消息 protobuf 最小解析器
+    ├── transcode_hevc.py   HEVC → H.264 转码工具（可选）
+    ├── embed_covers.py     批量把封面 jpg 嵌入已有 mp4
+    ├── backfill_covers.py  给已有目录补封面 jpg
+    ├── redownload_h264.py  重新下载 H.264 原流替换
     └── requirements.txt
 ```
 
 ---
 
-## How it works
+## 技术要点
 
-* **No signature forging** — Playwright drives real Chrome and reads the responses of `aweme/v1/web/aweme/favorite/`, `.../aweme/detail/` etc.; the page itself generates `a_bogus` and friends.
-* **Stream choice** — prefers `video.play_addr_h264`; otherwise falls back to the highest `bit_rate` gear rated by short side; avoids the empty `play.php?ratio=` redirect.
-* **Cover** — written with `mutagen` into `moov/udta/meta/ilst/covr` without re-encoding. HEVC videos show no Explorer thumbnail without the HEVC extension, hence the H.264 preference.
-* **Image posts** — all images saved as JPG, caption burned in with Pillow.
-* **Chat messages** — intercepts protobuf from `imapi.douyin.com`, decodes `msg_id` / `ts` (ms) / `content` (JSON with `itemId`, `content_title`); item details are captured from the video page's `aweme/detail` response.
-* **Robustness** — `TEMP` pointed at a writable folder (avoids `mkdtemp EPERM`), retries, fast-skip on failure, incremental manifest, `run.log`.
-
----
-
-## FAQ
-
-**Do I have to log in?** Yes — likes and messages are account data. The session stays local in `code\chrome_profile_login`.
-
-**Will my account get banned?** The tool only reads your own visible data and never likes/follows/spams. Still, use it at a normal pace.
-
-**Why is there no thumbnail for some videos?** Windows only natively thumbnails H.264; the app already prefers H.264 and embeds a `covr` cover. Press F5 in Explorer to refresh.
-
-**Deleted / private videos?** Skipped and recorded as failures in `manifest.csv`.
-
-**Only my own data?** Download only content you are entitled to access, and follow Douyin's terms — don't redistribute other people's works.
+* **不伪造签名**：用 Playwright 驱动真实 Chrome，读取浏览器自己发起的 `aweme/v1/web/aweme/favorite/`、`.../aweme/detail/` 等请求结果；页面会自己生成 `a_bogus` 等签名参数。
+* **视频选择**：优先 `video.play_addr_h264`；没有时回退到 `bit_rate` 里按短边挑最高档；不再使用会返回空内容的 `play.php?ratio=` 跳转地址。
+* **封面**：用 `mutagen` 把 JPEG 写进 MP4 的 `moov/udta/meta/ilst/covr`，不重新编码；HEVC 视频在未装 HEVC 扩展的 Windows 上不出缩略图，所以下载优先 H.264 原流。
+* **图文**：保存全部图片（转 JPG），标题用 Pillow 烧录在图注底部。
+* **消息**：拦截 `imapi.douyin.com` 的 protobuf 响应并做最小 wire-format 解析，取 `msg_id`、`ts`（毫秒）、`content`（JSON，含 `itemId`/`content_title`）；再用视频详情页的 `aweme/detail` + 点击视频抓取作品详情。
+* **稳定性**：`TEMP` 指到可写目录（避免 `mkdtemp EPERM`）、请求失败重试、失败快速跳过、增量写清单、日志写 `run.log`。
 
 ---
 
-## Credits & license
+## 常见问题
 
-* [Playwright](https://playwright.dev/python/) — real-browser automation (Apache-2.0)
-* [httpx](https://www.python-httpx.org/) — HTTP downloads (BSD-3-Clause)
-* [Pillow](https://python-pillow.org/) — image processing (MIT-CMU)
-* [mutagen](https://mutagen.readthedocs.io/) — MP4 cover embedding (GPL-2.0)
-* [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) — optional transcoding (BSD-2-Clause)
+**Q：一定要登录吗？** 是，点赞列表和私信都要登录你自己的账号；登录态只保存在本机 `code\chrome_profile_login`。
 
-Released under the [MIT License](LICENSE).
+**Q：会不会封号？** 工具只是读取你自己账号可见的数据，不做刷量、不批量关注。但仍建议正常速度使用、不要长时间高频抓取。
+
+**Q：为什么有些视频没有缩略图？** Windows 原生只对 H.264 生成缩略图；本工具已优先下载 H.264 并用 `covr` 内嵌封面。若仍不显示，在资源管理器按 F5 刷新。
+
+**Q：视频被删了 / 私密了？** 会被跳过并记入 `manifest.csv` 的「失败」行。
+
+**Q：只能下载自己的数据吗？** 请只下载你自己账号有权访问的内容；请遵守抖音用户协议，不要转发或公开他人的作品。
+
+---
+
+## 致谢与许可
+
+* [Playwright](https://playwright.dev/python/) —— 驱动真实浏览器（Apache-2.0）
+* [httpx](https://www.python-httpx.org/) —— HTTP 下载（BSD-3-Clause）
+* [Pillow](https://python-pillow.org/) —— 图片处理（MIT-CMU）
+* [mutagen](https://mutagen.readthedocs.io/) —— MP4 内嵌封面（GPL-2.0）
+* [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) —— 可选转码（BSD-2-Clause）
+
+本项目以 [MIT 许可证](LICENSE) 发布。
