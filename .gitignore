@@ -1,0 +1,25 @@
+﻿# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 运行时数据（登录态/缓存/下载结果不入库）
+chrome_profile*/
+*.log
+code/douyin_cookies.json
+code/gui_config.json
+code/douyin_likes/
+code/.tmp/
+outputs/
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+
+# 系统
+Thumbs.db
+.DS_Store
+desktop.ini

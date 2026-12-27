@@ -1,0 +1,546 @@
+﻿#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+抖音点赞视频下载器 —— 桌面 GUI 客户端
+
+主参数：日期区间（发布/点赞时间范围）
+输出目录：默认 C:\\Users\\yo\\Desktop\\code\\点赞视频_<start>_<end>\\
+依赖：同目录 .venv（已装 playwright / httpx / pillow / browser-cookie3）
+"""
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+WS = Path(__file__).resolve().parent
+VENV_SITE = WS / ".venv" / "Lib" / "site-packages"
+
+
+def _pick_python():
+    """子进程优先用项目自带的 .venv，其次用当前解释器。"""
+    cands = [WS / ".venv" / "Scripts" / "python.exe",
+             Path(sys.executable).with_name("python.exe")]
+    for c in cands:
+        if c.exists():
+            return c
+    return Path(sys.executable)
+
+
+PY = _pick_python()
+RUN_SCRIPT = WS / "douyin_run.py"
+FIN_SCRIPT = WS / "finalize.py"
+CACHE_FILE = WS / "douyin_likes" / "items_raw.json"
+PROFILE_DIR = WS / "chrome_profile_login"
+COOKIE_FILE = WS / "douyin_cookies.json"
+DEFAULT_OUT = r"C:\Users\yo\Desktop\code"
+CONFIG_FILE = WS / "gui_config.json"
+
+BG = "#f5f6f8"
+ACCENT = "#fe2c55"
+
+
+def load_config():
+    try:
+        if CONFIG_FILE.exists():
+            return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {}
+
+
+class App:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        self.q = queue.Queue()
+        self.proc = None
+        self.running = False
+        self.out_dir = None
+        self._stopping = False
+        self.log_fp = None
+        self.cfg = load_config()
+
+        root.title("抖音点赞视频下载器")
+        root.geometry("860x640")
+        root.minsize(760, 560)
+        root.configure(bg=BG)
+        try:
+            root.iconbitmap(default="")
+        except Exception:
+            pass
+        self._center()
+        self._build()
+        self._poll()
+        self._update_cache_info()
+
+    # ---------------- UI ----------------
+    def _center(self):
+        self.root.update_idletasks()
+        w, h = 860, 640
+        x = (self.root.winfo_screenwidth() - w) // 2
+        y = (self.root.winfo_screenheight() - h) // 3
+        self.root.geometry(f"{w}x{h}+{max(x, 0)}+{max(y, 0)}")
+
+    def _build(self):
+        today = date.today()
+        default_end = self.cfg.get("end") or today.isoformat()
+        default_start = self.cfg.get("start") or (today - timedelta(days=7)).isoformat()
+        out_default = self.cfg.get("out") or DEFAULT_OUT
+        threads_default = self.cfg.get("threads", 8)
+
+        main = ttk.Frame(self.root, padding=16)
+        main.pack(fill="both", expand=True)
+
+        header = ttk.Label(main, text="抖音点赞视频下载器",
+                           font=("Microsoft YaHei UI", 18, "bold"))
+        header.pack(anchor="w")
+        sub = ttk.Label(main, text="选择发布时间区间，一键下载你点赞过的视频 / 图集（H.264 原流，≥720p，封面内嵌，资源管理器可预览）",
+                        font=("Microsoft YaHei UI", 9), foreground="#666")
+        sub.pack(anchor="w", pady=(2, 14))
+
+        # 日期区间
+        box = ttk.LabelFrame(main, text=" 时间范围（按视频发布时间筛选） ", padding=12)
+        box.pack(fill="x", pady=(0, 10))
+
+        row = ttk.Frame(box)
+        row.pack(fill="x")
+        ttk.Label(row, text="开始日期").pack(side="left")
+        self.start_var = tk.StringVar(value=default_start)
+        ttk.Entry(row, textvariable=self.start_var, width=14).pack(side="left", padx=(6, 16))
+        ttk.Label(row, text="结束日期").pack(side="left")
+        self.end_var = tk.StringVar(value=default_end)
+        ttk.Entry(row, textvariable=self.end_var, width=14).pack(side="left", padx=(6, 16))
+        ttk.Label(row, text="格式 YYYY-MM-DD，含首尾两天",
+                  foreground="#888").pack(side="left")
+
+        quick = ttk.Frame(box)
+        quick.pack(fill="x", pady=(8, 0))
+        ttk.Label(quick, text="快捷选择：", foreground="#666").pack(side="left")
+        for label, days in (("最近 7 天", 7), ("最近 15 天", 15), ("最近 30 天", 30),
+                            ("昨天", 1), ("今天", 0)):
+            ttk.Button(quick, text=label, width=10,
+                       command=lambda d=days: self._quick_range(d)).pack(side="left", padx=3)
+
+        # 输出目录
+        box2 = ttk.LabelFrame(main, text=" 输出目录 ", padding=12)
+        box2.pack(fill="x", pady=(0, 10))
+        row2 = ttk.Frame(box2)
+        row2.pack(fill="x")
+        self.out_var = tk.StringVar(value=out_default)
+        ttk.Entry(row2, textvariable=self.out_var).pack(side="left", fill="x", expand=True)
+        ttk.Button(row2, text="浏览…", command=self._choose_out).pack(side="left", padx=(8, 0))
+
+        # 选项
+        box3 = ttk.LabelFrame(main, text=" 选项 ", padding=12)
+        box3.pack(fill="x", pady=(0, 10))
+        self.refresh_var = tk.BooleanVar(value=not CACHE_FILE.exists())
+        ttk.Checkbutton(box3, text="重新抓取点赞列表（约 2~3 分钟，需要登录）",
+                        variable=self.refresh_var,
+                        command=self._update_cache_info).pack(anchor="w")
+        self.cache_label = ttk.Label(box3, text="", foreground="#888")
+        self.cache_label.pack(anchor="w", padx=(24, 0), pady=(2, 6))
+
+        row3 = ttk.Frame(box3)
+        row3.pack(fill="x")
+        ttk.Label(row3, text="并发下载线程数").pack(side="left")
+        self.threads_var = tk.IntVar(value=int(threads_default))
+        ttk.Spinbox(row3, from_=1, to=16, width=5,
+                    textvariable=self.threads_var).pack(side="left", padx=(6, 16))
+        ttk.Label(row3, text="（网络不稳定时调小）", foreground="#888").pack(side="left")
+
+        # 按钮区
+        btn = ttk.Frame(main)
+        btn.pack(fill="x", pady=(0, 8))
+        self.start_btn = ttk.Button(btn, text="开始下载", command=self._start)
+        self.start_btn.pack(side="left")
+        self.stop_btn = ttk.Button(btn, text="停止", command=self._stop, state="disabled")
+        self.stop_btn.pack(side="left", padx=6)
+        self.open_btn = ttk.Button(btn, text="打开输出目录", command=self._open_out, state="disabled")
+        self.open_btn.pack(side="left")
+
+        self.status_var = tk.StringVar(value="就绪")
+        ttk.Label(main, textvariable=self.status_var, foreground="#333").pack(anchor="w")
+        self.pb = ttk.Progressbar(main, mode="indeterminate")
+        self.pb.pack(fill="x", pady=(4, 8))
+
+        # 日志
+        logf = ttk.Frame(main)
+        logf.pack(fill="both", expand=True)
+        self.log = tk.Text(logf, height=10, wrap="word", state="disabled",
+                           font=("Consolas", 9), bg="#ffffff", relief="solid",
+                           borderwidth=1)
+        sb = ttk.Scrollbar(logf, command=self.log.yview)
+        self.log.configure(yscrollcommand=sb.set)
+        self.log.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+        self._log("提示：不勾选【重新抓取点赞列表】= 直接使用上次抓到的列表（快）；")
+        self._log("      勾选 = 用浏览器重新翻点赞页（慢，登录失效时会弹出二维码）。")
+        self._log("")
+
+    def _quick_range(self, days):
+        end = date.today()
+        start = end - timedelta(days=days)
+        self.start_var.set(start.isoformat())
+        self.end_var.set(end.isoformat())
+
+    def _choose_out(self):
+        d = filedialog.askdirectory(initialdir=self.out_var.get() or DEFAULT_OUT,
+                                    title="选择输出目录")
+        if d:
+            self.out_var.set(d)
+
+    def _update_cache_info(self):
+        if not CACHE_FILE.exists():
+            self.cache_label.configure(text="缓存列表：无（将重新抓取）")
+            return
+        try:
+            data = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+            ts = datetime.fromtimestamp(CACHE_FILE.stat().st_mtime)
+            self.cache_label.configure(
+                text=f"缓存列表：{len(data)} 条 · 更新于 {ts.strftime('%m-%d %H:%M')}"
+                     f"（{self._ago(ts)}）")
+        except Exception:
+            self.cache_label.configure(text="缓存列表：读取失败")
+
+    @staticmethod
+    def _ago(ts):
+        mins = int((datetime.now() - ts).total_seconds() // 60)
+        if mins < 1:
+            return "刚刚"
+        if mins < 60:
+            return f"{mins} 分钟前"
+        if mins < 1440:
+            return f"{mins // 60} 小时前"
+        return f"{mins // 1440} 天前"
+
+    # ---------------- 运行 ----------------
+    def _start(self):
+        if self.running:
+            return
+        s = self.start_var.get().strip()
+        e = self.end_var.get().strip()
+        try:
+            d0 = datetime.strptime(s, "%Y-%m-%d").date()
+            d1 = datetime.strptime(e, "%Y-%m-%d").date()
+        except ValueError:
+            messagebox.showerror("日期格式错误", "开始/结束日期格式应为 YYYY-MM-DD，例如 2026-12-20")
+            return
+        if d0 > d1:
+            messagebox.showerror("日期范围错误", "开始日期不能晚于结束日期")
+            return
+        out_root = Path(self.out_var.get().strip() or DEFAULT_OUT)
+        out_dir = out_root / f"点赞视频_{d0.isoformat()}_{d1.isoformat()}"
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+        except Exception as ex:
+            messagebox.showerror("输出目录不可用", f"无法创建 {out_dir}：\n{ex}")
+            return
+
+        self.out_dir = out_dir
+        # 每次运行都在输出目录留一份 run.log，方便回看
+        try:
+            if self.log_fp:
+                self.log_fp.close()
+            self.log_fp = open(out_dir / "run.log", "w", encoding="utf-8")
+        except Exception:
+            self.log_fp = None
+        self.running = True
+        self._stopping = False
+        self.open_btn.configure(state="disabled")
+        self.start_btn.configure(state="disabled")
+        self.stop_btn.configure(state="normal")
+        self.progress_start()
+
+        refresh = self.refresh_var.get()
+        threads = max(1, min(16, int(self.threads_var.get() or 8)))
+        cmd = [str(PY), str(RUN_SCRIPT),
+               "--out", str(out_dir),
+               "--start", d0.isoformat(),
+               "--end", d1.isoformat(),
+               "--threads", str(threads),
+               "--items-file", str(CACHE_FILE)]
+        if refresh:
+            cmd += ["--user-data-dir", str(PROFILE_DIR)]
+        else:
+            cmd += ["--reuse"]
+
+        self.log.configure(state="normal")
+        self.log.delete("1.0", "end")
+        self.log.configure(state="disabled")
+        self.status_var.set("准备中…")
+        self._log(f"开始：{d0} ~ {d1}，输出到 {out_dir}")
+        if refresh:
+            self._log("模式：重新抓取点赞列表（会打开 Chrome 窗口，请勿关闭窗口；"
+                      "若出现登录二维码请用抖音 App 扫码；抓取约需 1~4 分钟）")
+            self._log("提示：抓取期间每 5 页会显示一次进度，抓完自动开始下载。")
+        else:
+            self._log("模式：使用上次抓到的点赞列表（很快）；如需更新列表请勾选“重新抓取点赞列表”。")
+        self._log("命令: " + " ".join(cmd))
+        t = threading.Thread(target=self._worker, args=(cmd,), daemon=True)
+        t.start()
+
+    def _worker(self, cmd):
+        env = os.environ.copy()
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        old_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(VENV_SITE) + ((os.pathsep + old_pp) if old_pp else "")
+        tmp_dir = WS / ".tmp"
+        try:
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+        env["TEMP"] = str(tmp_dir)
+        env["TMP"] = str(tmp_dir)
+        rc = -1
+        try:
+            self.proc = subprocess.Popen(
+                cmd, cwd=str(WS), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
+                errors="replace", bufsize=1, env=env)
+            for line in self.proc.stdout:
+                self.q.put(("log", line.rstrip("\n")))
+            rc = self.proc.wait()
+            if rc != 0:
+                self.q.put(("log", f"[GUI] 子进程退出码 {rc}（详情见上方日志）"))
+        except Exception as ex:
+            self.q.put(("log", f"[GUI] 启动失败: {ex}"))
+        finally:
+            self.proc = None
+
+        if self._stopping:
+            self.q.put(("done", rc, self.out_dir))
+            return
+
+        sel_ok = False
+        try:
+            sel_ok = (self.out_dir / "selected.json").exists()
+        except Exception:
+            pass
+        if not sel_ok:
+            self.q.put(("log", "— 下载/抓取阶段失败，未生成清单（原因见上方日志）"))
+            self.q.put(("done", rc, self.out_dir))
+            return
+
+        self.q.put(("log", "— 下载阶段结束，正在生成清单…"))
+        try:
+            self.proc = subprocess.Popen(
+                [str(PY), str(FIN_SCRIPT), "--out", str(self.out_dir)],
+                cwd=str(WS), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
+                errors="replace", bufsize=1, env=env)
+            for line in self.proc.stdout:
+                self.q.put(("log", line.rstrip("\n")))
+            self.proc.wait()
+        except Exception as ex:
+            self.q.put(("log", f"[GUI] 清单生成失败: {ex}"))
+        finally:
+            self.proc = None
+        self.q.put(("done", rc, self.out_dir))
+
+    def _stop(self):
+        self._stopping = True
+        self.status_var.set("正在停止…")
+        p = self.proc
+        if p is not None:
+            try:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                               capture_output=True, timeout=15)
+            except Exception:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+
+    def _finish(self, rc, out_dir):
+        self.running = False
+        self.progress_stop()
+        self.start_btn.configure(state="normal")
+        self.stop_btn.configure(state="disabled")
+        self.open_btn.configure(state="normal")
+
+        summary = ""
+        if out_dir:
+            sp = out_dir / "summary.txt"
+            if sp.exists():
+                try:
+                    summary = sp.read_text(encoding="utf-8")
+                except Exception:
+                    summary = ""
+
+        if self._stopping:
+            self.status_var.set("已停止")
+            self._log("用户已停止。")
+            self._close_log()
+            return
+
+        log_lines = self.log.get("1.0", "end").strip().splitlines()
+        tail = "\n".join(log_lines[-8:])
+        missing = 0
+        for ln in summary.splitlines():
+            if ln.startswith("缺失作品:"):
+                try:
+                    missing = int(ln.split(":", 1)[1].strip())
+                except Exception:
+                    pass
+
+        if summary and missing == 0:
+            self.status_var.set("完成")
+            head = "\n".join(summary.splitlines()[:6])
+            self._log("完成：\n" + head)
+            messagebox.showinfo(
+                "下载完成",
+                "下载完成！\n\n" + head +
+                f"\n\n输出目录：\n{out_dir}\n\n日志已保存在输出目录的 run.log")
+        elif summary:
+            self.status_var.set(f"完成（{missing} 个作品缺失）")
+            head = "\n".join(summary.splitlines()[:6])
+            self._log("部分完成：\n" + head)
+            msg = "有部分作品没下载成功。\n\n" + head
+            if tail:
+                msg += "\n\n最后几行日志：\n" + tail
+            msg += f"\n\n输出目录：\n{out_dir}\n日志文件：run.log"
+            messagebox.showwarning("部分完成", msg)
+        else:
+            self.status_var.set("失败")
+            self._log(f"运行失败（退出码 {rc}）。")
+            err_lines = [l for l in log_lines
+                         if "失败：" in l or l.startswith("!!")
+                         or "Error" in l or "Timeout" in l or "超时" in l]
+            reason = "\n".join(err_lines[-4:]) if err_lines else tail
+            advice = self._advice_from_log(log_lines)
+            msg = ("运行失败。\n\n失败原因：\n" + (reason or "(日志为空)")
+                   + "\n\n解决办法：\n" + advice
+                   + f"\n\n输出目录：\n{out_dir}\n日志文件：run.log")
+            messagebox.showerror("运行失败", msg)
+        self._close_log()
+
+    @staticmethod
+    def _advice_from_log(lines):
+        text = "\n".join(lines)
+        if "等待登录超时" in text or "未检测到登录态" in text:
+            return "请勾选“重新抓取点赞列表”后重新开始，在弹出的 Chrome 窗口里用抖音 App 扫码登录。"
+        if "mkdtemp" in text or ("EPERM" in text and "playwright-artifacts" in text):
+            return "临时目录写入被拒。请重启客户端后重试（新版已改用工作区临时目录）。"
+        if "getaddrinfo" in text or "ConnectError" in text or "ProxyError" in text:
+            return "网络连接失败：检查网络/代理后重试，已下载的文件会自动跳过。"
+        if ("Target" in text and "closed" in text) or "browser has been closed" in text:
+            return "抓取时 Chrome 窗口被关闭了：重新开始，抓取期间不要关掉弹出的 Chrome 窗口。"
+        if "PermissionError" in text or "Access is denied" in text or "拒绝访问" in text:
+            return "文件写入被拒绝：确认输出目录可写，或换一个输出目录后重试。"
+        if "未生成清单" in text:
+            return "下载/抓取阶段失败：请查看上方日志里以【!!】开头的那一行，按其中原因处理；或重试一次。"
+        return "请重试一次；若仍失败，把上面日志或输出目录里的 run.log 发给技术人员。"
+
+    def _close_log(self):
+        try:
+            if self.log_fp:
+                self.log_fp.close()
+        except Exception:
+            pass
+        self.log_fp = None
+
+    def _open_out(self):
+        target = self.out_dir
+        if target is None or not target.exists():
+            target = Path(self.out_var.get().strip() or DEFAULT_OUT)
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(target))
+        except Exception as ex:
+            messagebox.showerror("打开失败", str(ex))
+
+    def progress_start(self):
+        self.pb.configure(mode="indeterminate")
+        self.pb.start(12)
+
+    def progress_stop(self):
+        self.pb.stop()
+        self.pb.configure(value=0)
+
+    # ---------------- 日志轮询 ----------------
+    def _poll(self):
+        try:
+            while True:
+                kind, *rest = self.q.get_nowait()
+                if kind == "log":
+                    self._log(rest[0])
+                    self._status_from_line(rest[0])
+                elif kind == "done":
+                    self._finish(rest[0], rest[1])
+        except queue.Empty:
+            pass
+        self.root.after(120, self._poll)
+
+    def _status_from_line(self, line):
+        if "打开抖音个人主页" in line or "使用持久化用户目录" in line:
+            self.status_var.set("正在抓取点赞列表…（约 1~4 分钟）")
+        elif "翻页 " in line:
+            self.status_var.set(line.split("] ", 1)[-1])
+        elif "采集到" in line:
+            self.status_var.set("列表抓取完成，准备下载…")
+        elif "待下载" in line:
+            self.status_var.set("正在下载视频 / 图片…")
+        elif "完成: 成功" in line:
+            self.status_var.set("正在生成清单…")
+        elif "等待登录" in line or "未检测到登录态" in line:
+            self.status_var.set("等待扫码登录…")
+
+    def _log(self, text):
+        self.log.configure(state="normal")
+        self.log.insert("end", text + "\n")
+        self.log.see("end")
+        self.log.configure(state="disabled")
+        if self.log_fp:
+            try:
+                self.log_fp.write(text + "\n")
+                self.log_fp.flush()
+            except Exception:
+                pass
+
+    # ---------------- 配置 ----------------
+    def on_close(self):
+        if self.running:
+            if not messagebox.askokcancel(
+                    "任务进行中",
+                    "抓取/下载还在进行中，关闭窗口会中断任务。\n确定要退出吗？"):
+                return
+        try:
+            CONFIG_FILE.write_text(json.dumps({
+                "start": self.start_var.get(),
+                "end": self.end_var.get(),
+                "out": self.out_var.get(),
+                "threads": int(self.threads_var.get()),
+            }, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+        if self.running and self.proc is not None:
+            try:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.proc.pid)],
+                               capture_output=True, timeout=15)
+            except Exception:
+                pass
+        self.root.destroy()
+
+
+def main():
+    selftest = "--selftest" in sys.argv
+    root = tk.Tk()
+    app = App(root)
+    root.protocol("WM_DELETE_WINDOW", app.on_close)
+    if selftest:
+        root.after(900, root.destroy)
+    root.mainloop()
+    if selftest:
+        print("SELFTEST_OK")
+
+
+if __name__ == "__main__":
+    main()
