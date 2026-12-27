@@ -99,8 +99,10 @@ def _scrape(args, out, items_path, headers):
             else:
                 log("!! 等待登录超时（5 分钟内没有扫码登录）")
                 return False
+        stop_ms = int(_parse_dt(args.start).timestamp() * 1000)
         items, stats = collect_likes(ctx, max_pages=args.max_pages,
-                                     idle_rounds=args.idle_rounds)
+                                     idle_rounds=args.idle_rounds,
+                                     stop_before_ms=stop_ms)
         log(f"采集到 {len(items)} 条（翻页 {stats['pages']}，原始 {stats['raw']}）")
         items_path.write_text(json.dumps(items, ensure_ascii=False),
                               encoding="utf-8")
@@ -182,14 +184,25 @@ def main():
             log("   请重试；仍失败请在“重新抓取”时用抖音 App 扫码登录。")
             return 2
 
-    # ---- 过滤 ----
+    # ---- 过滤（优先按点赞时间；没有点赞时间信息的旧缓存退回发布时间）----
+    d0_ms = int(d0.timestamp() * 1000)
+    d1_ms = int(d1.timestamp() * 1000)
+    n_like_bounds = sum(1 for it in items
+                        if it.get("_lk_lo") is not None or it.get("_lk_hi") is not None)
+    if n_like_bounds == 0:
+        log("!! 缓存里没有点赞时间信息（旧缓存），本次按视频发布时间筛选")
     sel, skipped, seen = [], 0, set()
     for it in items:
-        ct = it.get("create_time")
-        if not ct:
-            continue
-        dt = ts_to_dt(ct)
-        if not (d0 <= dt < d1):
+        lo, hi = it.get("_lk_lo"), it.get("_lk_hi")
+        if lo is not None or hi is not None:
+            in_range = ((hi is None or int(hi) > d0_ms)
+                        and (lo is None or int(lo) < d1_ms))
+        else:
+            ct = it.get("create_time")
+            if not ct:
+                continue
+            in_range = d0 <= ts_to_dt(ct) < d1
+        if not in_range:
             skipped += 1
             continue
         key = (it.get("desc") or "", (it.get("author") or {}).get("nickname") or "")
@@ -197,8 +210,12 @@ def main():
             continue
         seen.add(key)
         sel.append(it)
-    sel.sort(key=lambda x: x.get("create_time", 0))
-    log(f"命中 {len(sel)} 条（区间外 {skipped} 条）")
+    if any(it.get("_lk_hi") is not None for it in sel):
+        sel.sort(key=lambda x: int(x.get("_lk_hi") or 0), reverse=True)
+    else:
+        sel.sort(key=lambda x: x.get("create_time", 0))
+    log(f"命中 {len(sel)} 条（区间外 {skipped} 条，"
+        f"{'按点赞时间' if n_like_bounds else '按发布时间'}）")
     (out / "selected.json").write_text(json.dumps(sel, ensure_ascii=False),
                                        encoding="utf-8")
 

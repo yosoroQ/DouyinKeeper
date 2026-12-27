@@ -120,11 +120,18 @@ def logged_in(ctx) -> bool:
 # 2. 采集点赞列表
 # --------------------------------------------------------------------------
 
-def collect_likes(ctx, max_pages=60, idle_rounds=6, page_wait=2.5, on_log=None):
-    """打开「喜欢」页，滚动加载，收集 /aweme/v1/web/aweme/like/list/ 的返回。"""
+def collect_likes(ctx, max_pages=60, idle_rounds=6, page_wait=2.5, on_log=None,
+                  stop_before_ms=None):
+    """打开「喜欢」页，滚动加载，收集 /aweme/v1/web/aweme/favorite/ 的返回。
+
+    列表按点赞时间倒序；每个响应的 max_cursor 是毫秒时间戳（该页的点赞时间下界）。
+    给每条作品记上 _lk_lo / _lk_hi（点赞时间范围），翻到早于 stop_before_ms 就停止滚动。
+    """
     page = ctx.pages[0] if ctx.pages else ctx.new_page()
     items = {}
-    stats = {"pages": 0, "raw": 0, "has_more": None}
+    stats = {"pages": 0, "raw": 0, "has_more": None, "cursors": []}
+    page_state = {"hi": None, "seen": set()}
+    now_ms = int(time.time() * 1000)
 
     def on_response(resp):
         u = resp.url
@@ -140,9 +147,24 @@ def collect_likes(ctx, max_pages=60, idle_rounds=6, page_wait=2.5, on_log=None):
         lst = data.get("aweme_list") or []
         stats["raw"] += len(lst)
         stats["has_more"] = data.get("has_more")
+        mc = data.get("max_cursor")
+        try:
+            mc = int(mc) if mc else None
+        except Exception:
+            mc = None
+        if mc is not None:
+            if mc in page_state["seen"]:
+                return  # 同一页的重复响应
+            page_state["seen"].add(mc)
+            stats["cursors"].append(mc)
+        hi = page_state["hi"] if page_state["hi"] is not None else now_ms
+        if mc is not None:
+            page_state["hi"] = mc
         for it in lst:
             aid = str(it.get("aweme_id") or "")
             if aid and aid not in items:
+                it["_lk_lo"] = mc
+                it["_lk_hi"] = hi
                 items[aid] = it
 
     ctx.on("response", on_response)
@@ -195,6 +217,12 @@ def collect_likes(ctx, max_pages=60, idle_rounds=6, page_wait=2.5, on_log=None):
                 break
         else:
             idle = 0
+        if stop_before_ms and stats["cursors"] and min(stats["cursors"]) <= stop_before_ms:
+            ts_old = min(stats["cursors"])
+            log("已翻到点赞时间 "
+                f"{datetime.fromtimestamp(ts_old / 1000, TZ):%m-%d %H:%M}，"
+                "早于开始时间，停止滚动")
+            break
         if stats.get("has_more") in (0, False) and idle >= 2:
             log("服务端返回 has_more=0，停止滚动")
             break

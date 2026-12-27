@@ -99,12 +99,12 @@ class App:
         header = ttk.Label(main, text="抖音点赞视频下载器",
                            font=("Microsoft YaHei UI", 18, "bold"))
         header.pack(anchor="w")
-        sub = ttk.Label(main, text="选择发布时间区间，一键下载你点赞过的视频 / 图集（H.264 原流，≥720p，封面内嵌，资源管理器可预览）",
+        sub = ttk.Label(main, text="选择点赞时间区间，一键下载你点赞过的视频 / 图集（H.264 原流，≥720p，封面内嵌，资源管理器可预览）",
                         font=("Microsoft YaHei UI", 9), foreground="#666")
         sub.pack(anchor="w", pady=(2, 14))
 
         # 日期区间
-        box = ttk.LabelFrame(main, text=" 时间范围（按视频发布时间筛选） ", padding=12)
+        box = ttk.LabelFrame(main, text=" 时间范围（按点赞时间筛选） ", padding=12)
         box.pack(fill="x", pady=(0, 10))
 
         row = ttk.Frame(box)

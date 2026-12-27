@@ -10,7 +10,7 @@ DouyinKeeper fakes nothing: it launches a real Chrome with your Douyin session, 
 
 | | |
 | --- | --- |
-| **Date range filter** | Only items published between the start and end dates (inclusive) |
+| **Liked-time filter** | Only items you liked between the start and end time, precise to the minute; the list is ordered by like time and scrolling stops automatically before the start time |
 | **Liked videos** | Every video / image post in your "Likes" list, in bulk |
 | **Original streams** | Prefers the H.264 original (`play_addr_h264`) — no re-encoding, no quality loss |
 | **Resolution** | Picks the highest gear where available, measures the real resolution of every file and records it |
@@ -65,7 +65,9 @@ videos_<start>_<end>\
 └── run.log        full run log
 ```
 
-File names: `published_at_author_caption.mp4`.
+File names: `published_at_author_caption.mp4` (filename time is the publish time; filtering uses the like time).
+
+> Note: the likes API gives no per-item like timestamp, only a page-level `max_cursor` (ms); the tool uses it as the like-time boundary for each page, so the page on a window edge may include a few extra items.
 
 ---
 
