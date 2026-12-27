@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 抖音点赞视频下载器 —— 桌面 GUI 客户端
@@ -24,10 +24,9 @@ VENV_SITE = WS / ".venv" / "Lib" / "site-packages"
 
 
 def _pick_python():
-    """子进程优先用项目自带的 .venv，其次用当前解释器。"""
-    cands = [WS / ".venv" / "Scripts" / "python.exe",
-             Path(sys.executable).with_name("python.exe")]
-    for c in cands:
+    """优先用系统 Python 3.14（工作区内的 venv 解释器会被沙箱限制写桌面）。"""
+    for c in (Path(r"C:\Users\yo\AppData\Local\Python\pythoncore-3.14-64\python.exe"),
+              Path(sys.executable).with_name("python.exe")):
         if c.exists():
             return c
     return Path(sys.executable)
@@ -112,11 +111,15 @@ class App:
         row.pack(fill="x")
         ttk.Label(row, text="开始日期").pack(side="left")
         self.start_var = tk.StringVar(value=default_start)
-        ttk.Entry(row, textvariable=self.start_var, width=14).pack(side="left", padx=(6, 16))
+        ttk.Entry(row, textvariable=self.start_var, width=10).pack(side="left", padx=(6, 4))
+        self.start_time_var = tk.StringVar(value=self.cfg.get("start_time") or "00:00")
+        ttk.Entry(row, textvariable=self.start_time_var, width=6).pack(side="left", padx=(0, 14))
         ttk.Label(row, text="结束日期").pack(side="left")
         self.end_var = tk.StringVar(value=default_end)
-        ttk.Entry(row, textvariable=self.end_var, width=14).pack(side="left", padx=(6, 16))
-        ttk.Label(row, text="格式 YYYY-MM-DD，含首尾两天",
+        ttk.Entry(row, textvariable=self.end_var, width=10).pack(side="left", padx=(6, 4))
+        self.end_time_var = tk.StringVar(value=self.cfg.get("end_time") or "23:59")
+        ttk.Entry(row, textvariable=self.end_time_var, width=6).pack(side="left", padx=(0, 14))
+        ttk.Label(row, text="日期 YYYY-MM-DD，时间 HH:MM",
                   foreground="#888").pack(side="left")
 
         quick = ttk.Frame(box)
@@ -189,6 +192,8 @@ class App:
         start = end - timedelta(days=days)
         self.start_var.set(start.isoformat())
         self.end_var.set(end.isoformat())
+        self.start_time_var.set("00:00")
+        self.end_time_var.set("23:59")
 
     def _choose_out(self):
         d = filedialog.askdirectory(initialdir=self.out_var.get() or DEFAULT_OUT,
@@ -226,17 +231,42 @@ class App:
             return
         s = self.start_var.get().strip()
         e = self.end_var.get().strip()
+        st = (self.start_time_var.get().strip() or "00:00")
+        et = (self.end_time_var.get().strip() or "23:59")
         try:
             d0 = datetime.strptime(s, "%Y-%m-%d").date()
             d1 = datetime.strptime(e, "%Y-%m-%d").date()
         except ValueError:
             messagebox.showerror("日期格式错误", "开始/结束日期格式应为 YYYY-MM-DD，例如 2026-12-20")
             return
-        if d0 > d1:
-            messagebox.showerror("日期范围错误", "开始日期不能晚于结束日期")
+
+        def _hm(x):
+            for fmt in ("%H:%M", "%H:%M:%S"):
+                try:
+                    t = datetime.strptime(x, fmt).time()
+                    return t.hour, t.minute
+                except ValueError:
+                    pass
+            return None
+
+        t0 = _hm(st)
+        t1 = _hm(et)
+        if t0 is None or t1 is None:
+            messagebox.showerror("时间格式错误", "开始/结束时间应为 HH:MM，例如 13:00")
             return
+        start_dt = datetime(d0.year, d0.month, d0.day, t0[0], t0[1])
+        end_dt = datetime(d1.year, d1.month, d1.day, t1[0], t1[1])
+        if start_dt > end_dt:
+            messagebox.showerror("时间范围错误", "开始时间不能晚于结束时间")
+            return
+        st = f"{t0[0]:02d}:{t0[1]:02d}"
+        et = f"{t1[0]:02d}:{t1[1]:02d}"
+        self.start_time_var.set(st)
+        self.end_time_var.set(et)
         out_root = Path(self.out_var.get().strip() or DEFAULT_OUT)
-        out_dir = out_root / f"点赞视频_{d0.isoformat()}_{d1.isoformat()}"
+        full_day = (t0 == (0, 0) and t1 == (23, 59))
+        suffix = "" if full_day else f"_{t0[0]:02d}{t0[1]:02d}-{t1[0]:02d}{t1[1]:02d}"
+        out_dir = out_root / f"点赞视频_{d0.isoformat()}_{d1.isoformat()}{suffix}"
         try:
             out_dir.mkdir(parents=True, exist_ok=True)
         except Exception as ex:
@@ -262,8 +292,8 @@ class App:
         threads = max(1, min(16, int(self.threads_var.get() or 8)))
         cmd = [str(PY), str(RUN_SCRIPT),
                "--out", str(out_dir),
-               "--start", d0.isoformat(),
-               "--end", d1.isoformat(),
+               "--start", f"{d0.isoformat()} {st}",
+               "--end", f"{d1.isoformat()} {et}",
                "--threads", str(threads),
                "--items-file", str(CACHE_FILE)]
         if refresh:
@@ -275,7 +305,7 @@ class App:
         self.log.delete("1.0", "end")
         self.log.configure(state="disabled")
         self.status_var.set("准备中…")
-        self._log(f"开始：{d0} ~ {d1}，输出到 {out_dir}")
+        self._log(f"开始：{d0} {st} ~ {d1} {et}（结束时间含该分钟），输出到 {out_dir}")
         if refresh:
             self._log("模式：重新抓取点赞列表（会打开 Chrome 窗口，请勿关闭窗口；"
                       "若出现登录二维码请用抖音 App 扫码；抓取约需 1~4 分钟）")
@@ -516,6 +546,8 @@ class App:
             CONFIG_FILE.write_text(json.dumps({
                 "start": self.start_var.get(),
                 "end": self.end_var.get(),
+                "start_time": self.start_time_var.get(),
+                "end_time": self.end_time_var.get(),
                 "out": self.out_var.get(),
                 "threads": int(self.threads_var.get()),
             }, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -1,14 +1,10 @@
-# DouyinKeeper
+﻿# DouyinKeeper
 
 **A Windows desktop tool that downloads the videos and image posts you liked on Douyin — plus videos shared in your private chats and group chats — filtered by a date range.**
 
 DouyinKeeper fakes nothing: it launches a real Chrome with your Douyin session, lets the page sign and send its own requests, and saves what comes back.
 
 [中文文档](README.zh-CN.md)
-
-![DouyinKeeper desktop app](screenshot/main.png)
-
----
 
 ## Features
 
@@ -30,7 +26,7 @@ DouyinKeeper fakes nothing: it launches a real Chrome with your Douyin session, 
 
 ## Screenshot
 
-![Main window](screenshot/main.png)
+![DouyinKeeper 桌面客户端](http://qny.expressisland.cn/2026/20261227200442366.png)
 
 ---
 
@@ -53,7 +49,7 @@ On first run the app opens Douyin — scan the QR code if you are not logged in.
 ## Usage
 
 1. Open the client;
-2. Pick **start date / end date** (`YYYY-MM-DD`) or use a quick button (last 7 / 15 / 30 days, yesterday, today);
+2. Pick **start / end date and time** (`YYYY-MM-DD` + `HH:MM`; the end minute is inclusive) or use a quick button;
 3. Choose the output folder (default `C:\Users\yo\Desktop\code`);
 4. Tick **Re-fetch likes list** to refresh the cached list, or leave it unticked to reuse the cache;
 5. Click **Start**. The log pane shows progress; a summary pops up when done.

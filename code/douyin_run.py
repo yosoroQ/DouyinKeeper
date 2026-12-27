@@ -114,6 +114,21 @@ def _scrape(args, out, items_path, headers):
     return True
 
 
+def _parse_dt(s, end_of_day=False):
+    """解析时间参数：支持 YYYY-MM-DD 或 YYYY-MM-DD HH:MM[:SS]。"""
+    s = (s or "").strip().replace("T", " ")
+    has_time = " " in s
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            dt = datetime.strptime(s, fmt)
+        except ValueError:
+            continue
+        if end_of_day and not has_time:
+            dt = dt.replace(hour=23, minute=59)
+        return dt.replace(tzinfo=TZ)
+    raise SystemExit(f"时间格式应为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM，收到：{s}")
+
+
 def main():
     _ensure_temp()
     ap = argparse.ArgumentParser()
@@ -138,8 +153,9 @@ def main():
     (out / "videos").mkdir(parents=True, exist_ok=True)
     (out / "images").mkdir(parents=True, exist_ok=True)
 
-    d0 = datetime.strptime(args.start, "%Y-%m-%d").replace(tzinfo=TZ)
-    d1 = datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=TZ) + timedelta(days=1)
+    d0 = _parse_dt(args.start)
+    # 结束时间按「含该分钟」处理：结束时刻 +1 分钟后作为开区间上界
+    d1 = _parse_dt(args.end, end_of_day=True) + timedelta(minutes=1)
 
     items_path = (Path(args.items_file).resolve() if args.items_file
                   else out / "items_raw.json")
