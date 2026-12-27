@@ -28,7 +28,7 @@ DouyinKeeper 不伪造签名：它启动一个真实的 Chrome，登录你的账
 
 ## 截图
 
-![DouyinKeeper 桌面客户端](http://qny.expressisland.cn/2026/20261227200442366.png)
+![DouyinKeeper 桌面客户端](screenshot/main.png)
 
 ---
 

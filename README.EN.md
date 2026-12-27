@@ -26,7 +26,7 @@ DouyinKeeper fakes nothing: it launches a real Chrome with your Douyin session, 
 
 ## Screenshot
 
-![DouyinKeeper 桌面客户端](http://qny.expressisland.cn/2026/20261227200442366.png)
+![DouyinKeeper 桌面客户端](screenshot/main.png)
 
 ---
 
