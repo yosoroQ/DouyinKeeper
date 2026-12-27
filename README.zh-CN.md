@@ -32,6 +32,14 @@ DouyinKeeper 不伪造签名：它启动一个真实的 Chrome，登录你的账
 
 ---
 
+## 下载
+
+**Windows x64 — [⬇ DouyinKeeper.exe](https://github.com/yosoroQ/DouyinKeeper/releases/download/v1.0.0/DouyinKeeper.exe)**（约 9 MB）
+
+`DouyinKeeper.exe` 是轻量启动器：把它放到项目根目录或 `exe\` 里，按下面步骤装好 Python 环境后双击即可。
+
+---
+
 ## 安装与运行
 
 需要 Windows 10/11、Python 3.10+（已在 3.14 上测试）、本机 Chrome。

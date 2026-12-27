@@ -18,10 +18,12 @@ a{color:#0b62d6}
 </style>
 </head>
 <body>
-<h1>把点赞过的视频带回家：DouyinKeeper 开发手记</h1>
+<p>﻿# 把点赞过的视频带回家：DouyinKeeper 开发手记</p>
 <blockquote>
 <p>记录一个「把抖音点赞视频和群聊分享按时间范围批量下到本地」的小工具，是怎么一步步踩坑做出来的。</p>
 </blockquote>
+<h2>截图</h2>
+<p>!<a href="http://qny.expressisland.cn/2026/20261227200442366.png">DouyinKeeper 桌面客户端</a></p>
 <h2>起因</h2>
 <p>本来只是想把自己点赞过的视频存下来，按发布时间限定一个区间（比如 12 月 20 日到 12 月 27 日）。</p>
 <p>试了几种做法后发现：直接调抖音接口会被风控拦住（403 / 签名校验），而且「点赞列表」只对自己的账号可见。</p>
@@ -76,6 +78,10 @@ a{color:#0b62d6}
 <li>登录态只保存在本机；</li>
 <li>消息下载为实验性功能，欢迎提 issue。</li>
 </ul>
+<h2>打包 exe</h2>
+<p>用 PyInstaller 只把 <code>code/launcher.py</code>（约 60 行）打成单文件 exe（约 9 MB，<code>exe/DouyinKeeper.exe</code>）。</p>
+<p>启动器负责找到 <code>code/douyin_gui.py</code> 和 Python 解释器，再拉起桌面界面——真正干活的代码留在 <code>code/</code> 里，</p>
+<p>这样 exe 很小，更新逻辑也不用重新打包。</p>
 <h2>License</h2>
 <p>MIT。详见 <a href="LICENSE">LICENSE</a>。</p>
 </body>

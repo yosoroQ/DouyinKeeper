@@ -24,12 +24,22 @@ VENV_SITE = WS / ".venv" / "Lib" / "site-packages"
 
 
 def _pick_python():
-    """优先用系统 Python 3.14（工作区内的 venv 解释器会被沙箱限制写桌面）。"""
-    for c in (Path(r"C:\Users\yo\AppData\Local\Python\pythoncore-3.14-64\python.exe"),
-              Path(sys.executable).with_name("python.exe")):
+    """子进程优先用项目自带的 .venv，其次用当前解释器。"""
+    cands = [WS / ".venv" / "Scripts" / "python.exe",
+             WS.parent / ".venv" / "Scripts" / "python.exe",
+             Path(sys.executable).with_name("python.exe")]
+    for c in cands:
         if c.exists():
             return c
     return Path(sys.executable)
+
+
+def _venv_site():
+    for base in (WS, WS.parent):
+        p = base / ".venv" / "Lib" / "site-packages"
+        if p.exists():
+            return p
+    return VENV_SITE
 
 
 PY = _pick_python()
@@ -321,7 +331,7 @@ class App:
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
         old_pp = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = str(VENV_SITE) + ((os.pathsep + old_pp) if old_pp else "")
+        env["PYTHONPATH"] = str(_venv_site()) + ((os.pathsep + old_pp) if old_pp else "")
         tmp_dir = WS / ".tmp"
         try:
             tmp_dir.mkdir(parents=True, exist_ok=True)

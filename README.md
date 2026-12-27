@@ -30,6 +30,14 @@ DouyinKeeper fakes nothing: it launches a real Chrome with your Douyin session, 
 
 ---
 
+## Download
+
+**Windows x64 — [⬇ DouyinKeeper.exe](https://github.com/yosoroQ/DouyinKeeper/releases/download/v1.0.0/DouyinKeeper.exe)** (~9 MB)
+
+`DouyinKeeper.exe` is a tiny launcher: drop it in the project root or `exe\`, set up the Python environment below, then double-click.
+
+---
+
 ## Install & run
 
 Requires Windows 10/11, Python 3.10+ (tested on 3.14), and Chrome installed.

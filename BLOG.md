@@ -1,4 +1,4 @@
-# 把点赞过的视频带回家：DouyinKeeper 开发手记
+﻿# 把点赞过的视频带回家：DouyinKeeper 开发手记
 
 > 记录一个「把抖音点赞视频和群聊分享按时间范围批量下到本地」的小工具，是怎么一步步踩坑做出来的。
 
@@ -73,6 +73,12 @@
 - 登录态只保存在本机；
 - 消息下载为实验性功能，欢迎提 issue。
 
+
+## 打包 exe
+
+用 PyInstaller 只把 `code/launcher.py`（约 60 行）打成单文件 exe（约 9 MB，`exe/DouyinKeeper.exe`）。
+启动器负责找到 `code/douyin_gui.py` 和 Python 解释器，再拉起桌面界面——真正干活的代码留在 `code/` 里，
+这样 exe 很小，更新逻辑也不用重新打包。
 ## License
 
 MIT。详见 [LICENSE](LICENSE)。
