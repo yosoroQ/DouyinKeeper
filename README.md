@@ -1,6 +1,6 @@
-﻿# DouyinKeeper · 抖音点赞与消息下载器
+﻿# DouyinKeeper · 抖音点赞视频下载器
 
-**把你抖音里点赞过的视频、图文，以及私信/群聊里分享的视频，按时间范围批量下载到本地的 Windows 桌面工具。**
+**把你抖音里点赞过的视频、图文，按点赞时间范围批量下载到本地的 Windows 桌面工具。**
 
 DouyinKeeper 不伪造签名：它启动一个真实的 Chrome，登录你的账号，读取页面自己发出的请求，再把内容原样取回来。
 
@@ -21,8 +21,6 @@ DouyinKeeper 不伪造签名：它启动一个真实的 Chrome，登录你的账
 | **断点续跑** | 已存在的文件自动跳过；换日期区间、中断重跑都方便 |
 | **缓存与登录** | 点赞列表可缓存复用；登录失效时会弹出浏览器二维码 |
 | **详细日志** | 界面日志框实时输出；输出目录同时保存 `run.log` 和 `manifest.csv` |
-
-> 消息（群聊/私聊分享）下载目前是**实验性**功能，见下文「消息下载」。
 
 ---
 
@@ -83,23 +81,6 @@ python -m venv .venv
 
 ---
 
-## 消息（群聊 / 私聊）下载（实验性）
-
-`code\douyin_msg_demo.py` 可以打开抖音「消息」里的一个会话，按时间范围下载里面分享的视频/图文：
-
-```bat
-.venv\Scripts\python code\douyin_msg_demo.py --group "青年大学习" --start 2026-12-21 --end 2026-12-27 --out "C:\Users\yo\Desktop\code\消息_青年大学习"
-```
-
-- 会打开右侧「私信」面板、点进对应群聊，向上滚动加载历史；
-- 消息数据来自 `imapi.douyin.com` 的 protobuf 响应，脚本用小解析器（`msg_proto.py`）读出**精确到毫秒的时间戳**和分享的作品 ID；
-- 所以界面上显示的「周一 / 昨天 / 12-20 / 13 分钟前」不影响筛选——用的是接口返回的真实时间；
-- 支持 `--shard i --shards n` 分片（需要各自可登录的浏览器配置）。
-
-**已知问题**：部分分享页拿不到视频详情（图文页、风控、区域限制等）会被记为失败跳过；连续大量打开视频页可能触发风控，建议慢一点、分批跑。此功能还在打磨中，欢迎提 issue。
-
----
-
 ## 从源码 / 目录结构
 
 ```
@@ -114,8 +95,6 @@ DouyinKeeper\
     ├── douyin_run.py       下载主流程：过滤 → 下载 → 写清单
     ├── douyin_likes.py     浏览器采集、选流、封面/分辨率工具
     ├── finalize.py         扫描落盘文件、核对结果、生成清单/摘要
-    ├── douyin_msg_demo.py  消息群聊下载（实验性）
-    ├── msg_proto.py        消息 protobuf 最小解析器
     ├── transcode_hevc.py   HEVC → H.264 转码工具（可选）
     ├── embed_covers.py     批量把封面 jpg 嵌入已有 mp4
     ├── backfill_covers.py  给已有目录补封面 jpg
@@ -131,14 +110,13 @@ DouyinKeeper\
 * **视频选择**：优先 `video.play_addr_h264`；没有时回退到 `bit_rate` 里按短边挑最高档；不再使用会返回空内容的 `play.php?ratio=` 跳转地址。
 * **封面**：用 `mutagen` 把 JPEG 写进 MP4 的 `moov/udta/meta/ilst/covr`，不重新编码；HEVC 视频在未装 HEVC 扩展的 Windows 上不出缩略图，所以下载优先 H.264 原流。
 * **图文**：保存全部图片（转 JPG），标题用 Pillow 烧录在图注底部。
-* **消息**：拦截 `imapi.douyin.com` 的 protobuf 响应并做最小 wire-format 解析，取 `msg_id`、`ts`（毫秒）、`content`（JSON，含 `itemId`/`content_title`）；再用视频详情页的 `aweme/detail` + 点击视频抓取作品详情。
 * **稳定性**：`TEMP` 指到可写目录（避免 `mkdtemp EPERM`）、请求失败重试、失败快速跳过、增量写清单、日志写 `run.log`。
 
 ---
 
 ## 常见问题
 
-**Q：一定要登录吗？** 是，点赞列表和私信都要登录你自己的账号；登录态只保存在本机 `code\chrome_profile_login`。
+**Q：一定要登录吗？** 是，点赞列表要登录你自己的账号；登录态只保存在本机 `code\chrome_profile_login`。
 
 **Q：会不会封号？** 工具只是读取你自己账号可见的数据，不做刷量、不批量关注。但仍建议正常速度使用、不要长时间高频抓取。
 

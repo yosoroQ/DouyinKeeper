@@ -1,6 +1,6 @@
 ﻿# DouyinKeeper
 
-**A Windows desktop tool that downloads the videos and image posts you liked on Douyin — plus videos shared in your private chats and group chats — filtered by a date range.**
+**A Windows desktop tool that downloads the videos and image posts you liked on Douyin — filtered by the time you liked them.**
 
 DouyinKeeper fakes nothing: it launches a real Chrome with your Douyin session, lets the page sign and send its own requests, and saves what comes back.
 
@@ -19,8 +19,6 @@ DouyinKeeper fakes nothing: it launches a real Chrome with your Douyin session, 
 | **Resume-friendly** | Existing files are skipped automatically; rerun a different range anytime |
 | **Cache & login** | The likes list is cached; when the session expires a browser QR login is shown |
 | **Logs** | Live log pane in the GUI, plus `run.log` and `manifest.csv` in the output folder |
-
-> Message (group/private chat) download is **experimental** — see below.
 
 ---
 
@@ -79,23 +77,6 @@ File names: `published_at_author_caption.mp4` (filename time is the publish time
 
 ---
 
-## Messages (group / private chats) — experimental
-
-`code\douyin_msg_demo.py` opens a conversation in Douyin's message panel and downloads the shared videos/image posts in a date range:
-
-```bat
-.venv\Scripts\python code\douyin_msg_demo.py --group "青年大学习" --start 2026-12-21 --end 2026-12-27 --out "C:\Users\yo\Desktop\code\群聊_青年大学习"
-```
-
-- It opens the "Messages" side panel, clicks the conversation, and scrolls up to load history;
-- Message data comes from `imapi.douyin.com` protobuf responses, decoded by a tiny wire-format parser (`msg_proto.py`) that yields **millisecond timestamps** and the shared item IDs;
-- The UI labels ("周一", "昨天", "12-20", "13 min ago") therefore don't matter for filtering — real timestamps are used;
-- `--shard i --shards n` can split the work (each shard needs a logged-in browser profile).
-
-**Known issues**: some shared pages don't expose details (image pages, risk control, region locks) and are skipped as failures; opening too many video pages quickly may trigger anti-bot checks. Treat this feature as a work in progress.
-
----
-
 ## Source layout
 
 ```
@@ -110,8 +91,6 @@ DouyinKeeper\
     ├── douyin_run.py       main pipeline: filter → download → manifest
     ├── douyin_likes.py     browser scraping, stream pick, cover/resolution helpers
     ├── finalize.py         scans files, builds manifest/summary
-    ├── douyin_msg_demo.py  chat download (experimental)
-    ├── msg_proto.py        minimal protobuf parser for chat messages
     ├── transcode_hevc.py   HEVC → H.264 utility (optional)
     ├── embed_covers.py     embed existing cover jpgs into mp4s
     ├── backfill_covers.py  fetch cover jpgs for an existing folder
@@ -127,14 +106,13 @@ DouyinKeeper\
 * **Stream choice** — prefers `video.play_addr_h264`; otherwise falls back to the highest `bit_rate` gear rated by short side; avoids the empty `play.php?ratio=` redirect.
 * **Cover** — written with `mutagen` into `moov/udta/meta/ilst/covr` without re-encoding. HEVC videos show no Explorer thumbnail without the HEVC extension, hence the H.264 preference.
 * **Image posts** — all images saved as JPG, caption burned in with Pillow.
-* **Chat messages** — intercepts protobuf from `imapi.douyin.com`, decodes `msg_id` / `ts` (ms) / `content` (JSON with `itemId`, `content_title`); item details are captured from the video page's `aweme/detail` response.
 * **Robustness** — `TEMP` pointed at a writable folder (avoids `mkdtemp EPERM`), retries, fast-skip on failure, incremental manifest, `run.log`.
 
 ---
 
 ## FAQ
 
-**Do I have to log in?** Yes — likes and messages are account data. The session stays local in `code\chrome_profile_login`.
+**Do I have to log in?** Yes — likes are account data. The session stays local in `code\chrome_profile_login`.
 
 **Will my account get banned?** The tool only reads your own visible data and never likes/follows/spams. Still, use it at a normal pace.
 
