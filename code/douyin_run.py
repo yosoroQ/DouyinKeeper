@@ -22,7 +22,8 @@ def _ensure_temp():
     统一改用工作区下的 .tmp 目录。"""
     import os
     import tempfile
-    d = Path(__file__).parent / ".tmp"
+    base = os.environ.get("DOUYINKEEPER_DATA_DIR")
+    d = (Path(base) / "tmp") if base else (Path(__file__).parent / ".tmp")
     try:
         d.mkdir(parents=True, exist_ok=True)
         probe = d / "write_test.tmp"

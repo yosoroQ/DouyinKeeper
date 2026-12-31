@@ -1,8 +1,8 @@
-﻿# DouyinKeeper · 抖音点赞视频下载器
+# DouyinKeeper · 抖音点赞视频下载器
 
 **把你抖音里点赞过的视频、图文，按点赞时间范围批量下载到本地的 Windows 桌面工具。**
 
-DouyinKeeper 不伪造签名：它启动一个真实的 Chrome，登录你的账号，读取页面自己发出的请求，再把内容原样取回来。
+DouyinKeeper 不伪造签名：它启动一个真实的浏览器（Chrome，缺失时自动改用 Edge），登录你的账号，读取页面自己发出的请求，再把内容原样取回来。
 
 [English](README.EN.md)
 
@@ -32,15 +32,25 @@ DouyinKeeper 不伪造签名：它启动一个真实的 Chrome，登录你的账
 
 ## 下载
 
-**Windows x64 — [⬇ DouyinKeeper.exe](https://github.com/yosoroQ/DouyinKeeper/releases/download/v1.0.0/DouyinKeeper.exe)**（约 9 MB）
+**Windows 10/11 x64 — [⬇ 下载 DouyinKeeper.exe](https://github.com/yosoroQ/DouyinKeeper/releases/download/v1.0.1/DouyinKeeper.exe)**（约 63 MB，完整单文件版）
 
-`DouyinKeeper.exe` 是轻量启动器：把它放到项目根目录或 `exe\` 里，按下面步骤装好 Python 环境后双击即可。
+下载后**不需要安装 Python、不需要 pip、不需要把 exe 放到项目目录里**，双击即可运行。程序已内置 Python 解释器、界面、下载逻辑和 playwright / httpx / Pillow / mutagen 等全部依赖。
+
+> 运行需要本机有 Chrome 或 Edge（Windows 10/11 一般自带 Edge）。如果 Windows SmartScreen 提示“已保护你的电脑”，点击“更多信息”→“仍要运行”即可（exe 未购买代码签名证书）。
 
 ---
 
-## 安装与运行
+## 快速开始
 
-需要 Windows 10/11、Python 3.10+（已在 3.14 上测试）、本机 Chrome。
+1. 下载 `DouyinKeeper.exe`，放到任意有写入权限的文件夹，双击运行；
+2. 首次抓取点赞列表时，在弹出的浏览器窗口里用抖音 App 扫码登录（登录态只保存在本机，之后复用）；
+3. 设置时间范围、输出目录，点击“开始下载”。
+
+运行数据（登录态、缓存、配置、临时文件）保存在 `%LOCALAPPDATA%\DouyinKeeper`，不会写入 exe 所在目录，也不需要管理员权限。
+
+### 从源码运行与构建
+
+需要 Windows 10/11、Python 3.10+，以及 Chrome 或 Edge。
 
 ```bat
 python -m venv .venv
@@ -48,11 +58,16 @@ python -m venv .venv
 .venv\Scripts\python code\douyin_gui.py
 ```
 
-也可以把 `code\douyin_gui.py` 用 `.venv\Scripts\pythonw.exe` 启动，做成桌面快捷方式。
+构建完整单文件 exe（产物在 `dist\DouyinKeeper.exe`）：
 
-**第一次运行时**：程序会打开抖音，若未登录请在窗口里扫码登录（登录态会保存在 `code\chrome_profile_login`，之后复用）。
+```bat
+python -m venv .build-venv
+.build-venv\Scripts\pip install -r code\requirements.txt pyinstaller
+.build-venv\Scripts\python build\build_exe.py
+.build-venv\Scripts\python build\verify_exe.py
+```
 
-> 需要驱动浏览器，所以电脑上要装 Chrome（`playwright` 会自动使用系统 Chrome，无需另外下载浏览器）。
+`build\verify_exe.py` 会检查 exe 内置依赖、浏览器启动、GUI 启动和完整 worker 流程。
 
 ---
 
@@ -60,7 +75,7 @@ python -m venv .venv
 
 1. 双击打开客户端（或运行上面的命令）；
 2. 填写 **开始日期 / 开始时间** 和 **结束日期 / 结束时间**（日期 `YYYY-MM-DD`，时间 `HH:MM`；例如 2026-12-27 13:00 ～ 18:00，结束时间含该分钟），或用快捷按钮；
-3. 选择输出目录（默认 `C:\Users\yo\Desktop\code`）；
+3. 选择输出目录（默认是当前用户桌面，实际输出到 `桌面\点赞视频_<开始日期>_<结束日期>\`）；
 4. 需要刷新点赞列表时勾选「重新抓取点赞列表」；否则直接用上次的缓存（快）；
 5. 点「开始下载」，日志框实时显示进度，完成后弹出结果摘要。
 
@@ -90,8 +105,9 @@ DouyinKeeper\
 ├── BLOG.md / BLOG.html     开发手记
 ├── LICENSE                 MIT
 ├── screenshot\main.png     客户端首页截图
-└── code\
+├── code\
     ├── douyin_gui.py       桌面界面（Tkinter）
+    ├── dk_entry.py         统一入口：GUI / 冻结 exe 的 worker 分发
     ├── douyin_run.py       下载主流程：过滤 → 下载 → 写清单
     ├── douyin_likes.py     浏览器采集、选流、封面/分辨率工具
     ├── finalize.py         扫描落盘文件、核对结果、生成清单/摘要
@@ -99,14 +115,18 @@ DouyinKeeper\
     ├── embed_covers.py     批量把封面 jpg 嵌入已有 mp4
     ├── backfill_covers.py  给已有目录补封面 jpg
     ├── redownload_h264.py  重新下载 H.264 原流替换
-    └── requirements.txt
+│   └── requirements.txt
+├── build\
+│   ├── build_exe.py        PyInstaller 构建脚本
+│   ├── verify_exe.py       发布前 exe 自检脚本
+│   └── version_info.txt    Windows 文件版本信息
 ```
 
 ---
 
 ## 技术要点
 
-* **不伪造签名**：用 Playwright 驱动真实 Chrome，读取浏览器自己发起的 `aweme/v1/web/aweme/favorite/`、`.../aweme/detail/` 等请求结果；页面会自己生成 `a_bogus` 等签名参数。
+* **不伪造签名**：用 Playwright 驱动真实浏览器（优先 Chrome，自动回退 Edge），读取浏览器自己发起的 `aweme/v1/web/aweme/favorite/`、`.../aweme/detail/` 等请求结果；页面会自己生成 `a_bogus` 等签名参数。
 * **视频选择**：优先 `video.play_addr_h264`；没有时回退到 `bit_rate` 里按短边挑最高档；不再使用会返回空内容的 `play.php?ratio=` 跳转地址。
 * **封面**：用 `mutagen` 把 JPEG 写进 MP4 的 `moov/udta/meta/ilst/covr`，不重新编码；HEVC 视频在未装 HEVC 扩展的 Windows 上不出缩略图，所以下载优先 H.264 原流。
 * **图文**：保存全部图片（转 JPG），标题用 Pillow 烧录在图注底部。
@@ -116,7 +136,9 @@ DouyinKeeper\
 
 ## 常见问题
 
-**Q：一定要登录吗？** 是，点赞列表要登录你自己的账号；登录态只保存在本机 `code\chrome_profile_login`。
+**Q：一定要登录吗？** 是，点赞列表要登录你自己的账号；登录态只保存在本机 `%LOCALAPPDATA%\DouyinKeeper\chrome_profile_login`。
+
+**Q：下载的 exe 为什么有 60 多 MB？** 它是完整单文件版，内置了 Python 解释器、界面、下载逻辑和全部依赖；旧版 9 MB 的“轻量启动器”需要本机另装 Python 与依赖，普通用户很容易踩坑，因此已废弃。
 
 **Q：会不会封号？** 工具只是读取你自己账号可见的数据，不做刷量、不批量关注。但仍建议正常速度使用、不要长时间高频抓取。
 

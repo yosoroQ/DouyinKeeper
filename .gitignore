@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -13,6 +13,13 @@ code/gui_config.json
 code/douyin_likes/
 code/.tmp/
 outputs/
+
+# 构建产物（exe 通过 GitHub Releases 分发）
+.build-venv/
+dist/
+exe/
+build/_pyinstaller/
+build/build.log
 
 # 编辑器
 .vscode/

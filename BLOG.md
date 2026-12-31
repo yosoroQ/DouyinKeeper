@@ -1,4 +1,4 @@
-﻿# 把点赞过的视频带回家：DouyinKeeper 开发手记
+# 把点赞过的视频带回家：DouyinKeeper 开发手记
 
 > 记录一个「把抖音点赞视频按点赞时间批量下到本地」的小工具，是怎么一步步踩坑做出来的。
 
@@ -58,11 +58,17 @@
 - 登录态只保存在本机；
 
 
-## 打包 exe
+## 打包 exe：从“轻量启动器”到单文件完整版
 
-用 PyInstaller 只把 `code/launcher.py`（约 60 行）打成单文件 exe（约 9 MB，`exe/DouyinKeeper.exe`）。
-启动器负责找到 `code/douyin_gui.py` 和 Python 解释器，再拉起桌面界面——真正干活的代码留在 `code/` 里，
-这样 exe 很小，更新逻辑也不用重新打包。
+v1.0.0 只把 `code/launcher.py` 打成约 9 MB 的启动器，默认用户本机已有项目源码、Python 和依赖。
+普通用户从 Release 下载后必然遇到“找不到 douyin_gui.py”，就算手动挪对位置，也会在抓取时遇到
+`ModuleNotFoundError: No module named 'playwright'`——这不是用户操作问题，而是启动器方案本身不完整。
+
+v1.0.1 改用 PyInstaller 把 `code/dk_entry.py` 连同 Python 解释器、项目源码和
+playwright / httpx / Pillow / mutagen 一起打进单文件 exe（约 63 MB）。冻结模式下 GUI 用 exe 自身
+带 `--worker` 参数启动子进程，子进程日志写文件后由 GUI 实时转发；运行数据（登录态、缓存、配置、临时文件）
+移到 `%LOCALAPPDATA%\DouyinKeeper`，默认输出改为当前用户桌面；Chrome 不可用时自动回退 Edge。
+普通用户只需要下载一个 exe，双击即可运行。
 ## License
 
 MIT。详见 [LICENSE](LICENSE)。

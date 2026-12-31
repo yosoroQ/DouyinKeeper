@@ -63,44 +63,93 @@ def ts_to_dt(ts: int) -> datetime:
 # 1. 浏览器上下文
 # --------------------------------------------------------------------------
 
+def _channel_candidates(channel):
+    """按优先级列出可用的浏览器 channel。
+
+    普通用户机器上通常没有额外的 Playwright Chromium，但 Windows 10/11
+    自带 Edge，装了 Chrome 的机器优先用 Chrome。任何一步启动失败都自动
+    尝试下一个，而不是直接把 playwright 的原始报错甩给用户。
+    """
+    cands = []
+    for ch in ([channel] if channel else []) + ["chrome", "msedge", None]:
+        if ch not in cands:
+            cands.append(ch)
+    return cands
+
+
+def _inject_cookies(ctx, cookie_file):
+    if not cookie_file or not Path(cookie_file).exists():
+        return
+    raw = json.loads(Path(cookie_file).read_text(encoding="utf-8"))
+    cookies = []
+    for c in raw:
+        dom = c.get("domain") or ".douyin.com"
+        cookies.append({
+            "name": c["name"], "value": c["value"], "domain": dom,
+            "path": c.get("path") or "/",
+            "secure": bool(c.get("secure", True)),
+            "httpOnly": bool(c.get("httpOnly", False)),
+            "sameSite": c.get("sameSite") or "Lax",
+            **({"expires": int(c["expires"])} if c.get("expires") else {}),
+        })
+    ctx.add_cookies(cookies)
+    log(f"已注入 {len(cookies)} 条 cookie")
+
+
+def launch_context(play, cookie_file, user_data_dir, channel, headless, slow):
+    """启动浏览器，返回 (context, 实际使用的 channel)。
+
+    优先用持久化用户目录；Chrome 不可用时自动回退到 Edge，最后才是
+    Playwright 自带 Chromium（源码安装并执行过 playwright install 的情况）。
+    """
+    last = None
+    for ch in _channel_candidates(channel):
+        browser = None
+        ctx = None
+        try:
+            if user_data_dir:
+                log(f"使用持久化用户目录: {user_data_dir}（浏览器 {ch or 'chromium'}）")
+                ctx = play.chromium.launch_persistent_context(
+                    user_data_dir=user_data_dir,
+                    channel=ch or None,
+                    headless=headless,
+                    viewport={"width": 1440, "height": 900},
+                    args=["--disable-blink-features=AutomationControlled"],
+                    slow_mo=slow,
+                )
+            else:
+                log(f"启动浏览器 channel={ch or 'chromium'} headless={headless}")
+                browser = play.chromium.launch(
+                    channel=ch or None, headless=headless,
+                    args=["--disable-blink-features=AutomationControlled"])
+                ctx = browser.new_context(
+                    viewport={"width": 1440, "height": 900},
+                    user_agent=UA,
+                )
+            if ch != channel:
+                log(f"未找到 {channel or 'chromium'}，已自动改用 {ch or 'Playwright Chromium'}")
+            _inject_cookies(ctx, cookie_file)
+            return ctx, ch
+        except Exception as e:  # noqa: BLE001
+            last = e
+            log(f"浏览器 {ch or 'chromium'} 启动失败：{type(e).__name__}: {str(e)[:160]}")
+            try:
+                if ctx is not None:
+                    ctx.close()
+                elif browser is not None:
+                    browser.close()
+            except Exception:
+                pass
+            continue
+    raise RuntimeError(
+        "无法启动浏览器（已依次尝试 Chrome / Edge / Chromium）。"
+        "请安装 Google Chrome 或 Microsoft Edge 后重试。"
+    ) from last
+
+
 def build_context(play, cookie_file, user_data_dir, channel, headless, slow):
     """启动浏览器。优先用已保存的 cookie 注入，其次用持久化用户目录。"""
-    ctx = None
-    if user_data_dir:
-        log(f"使用持久化用户目录: {user_data_dir}")
-        ctx = play.chromium.launch_persistent_context(
-            user_data_dir=user_data_dir,
-            channel=channel or None,
-            headless=headless,
-            viewport={"width": 1440, "height": 900},
-            args=["--disable-blink-features=AutomationControlled"],
-            slow_mo=slow,
-        )
-    else:
-        log(f"启动浏览器 channel={channel or 'chromium'} headless={headless}")
-        browser = play.chromium.launch(
-            channel=channel or None, headless=headless,
-            args=["--disable-blink-features=AutomationControlled"])
-        ctx = browser.new_context(
-            viewport={"width": 1440, "height": 900},
-            user_agent=UA,
-        )
-
-    if cookie_file and Path(cookie_file).exists():
-        raw = json.loads(Path(cookie_file).read_text(encoding="utf-8"))
-        cookies = []
-        for c in raw:
-            dom = c.get("domain") or ".douyin.com"
-            cookies.append({
-                "name": c["name"], "value": c["value"], "domain": dom,
-                "path": c.get("path") or "/",
-                "secure": bool(c.get("secure", True)),
-                "httpOnly": bool(c.get("httpOnly", False)),
-                "sameSite": c.get("sameSite") or "Lax",
-                **({"expires": int(c["expires"])} if c.get("expires") else {}),
-            })
-        ctx.add_cookies(cookies)
-        log(f"已注入 {len(cookies)} 条 cookie")
+    ctx, _ = launch_context(play, cookie_file, user_data_dir, channel, headless, slow)
     return ctx
 
 

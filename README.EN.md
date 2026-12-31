@@ -1,8 +1,8 @@
-﻿# DouyinKeeper
+# DouyinKeeper
 
 **A Windows desktop tool that downloads the videos and image posts you liked on Douyin — filtered by the time you liked them.**
 
-DouyinKeeper fakes nothing: it launches a real Chrome with your Douyin session, lets the page sign and send its own requests, and saves what comes back.
+DouyinKeeper fakes nothing: it launches a real browser (Chrome, falling back to Edge when Chrome is missing) with your Douyin session, lets the page sign and send its own requests, and saves what comes back.
 
 [中文](README.md)
 
@@ -30,15 +30,25 @@ DouyinKeeper fakes nothing: it launches a real Chrome with your Douyin session, 
 
 ## Download
 
-**Windows x64 — [⬇ DouyinKeeper.exe](https://github.com/yosoroQ/DouyinKeeper/releases/download/v1.0.0/DouyinKeeper.exe)** (~9 MB)
+**Windows 10/11 x64 — [⬇ Download DouyinKeeper.exe](https://github.com/yosoroQ/DouyinKeeper/releases/download/v1.0.1/DouyinKeeper.exe)** (~63 MB, complete single-file build)
 
-`DouyinKeeper.exe` is a tiny launcher: drop it in the project root or `exe\`, set up the Python environment below, then double-click.
+No Python, no pip, no source checkout required: download the exe and double-click it. The Python runtime, GUI, downloader and all dependencies are bundled inside.
+
+> Chrome or Edge is required (Windows 10/11 ships with Edge). If Windows SmartScreen warns about the unsigned exe, choose "More info" → "Run anyway".
 
 ---
 
-## Install & run
+## Quick start
 
-Requires Windows 10/11, Python 3.10+ (tested on 3.14), and Chrome installed.
+1. Download `DouyinKeeper.exe`, put it in any writable folder and double-click it;
+2. On the first likes refresh, scan the QR code in the browser window with the Douyin app (the session is stored locally and reused);
+3. Pick a date/time range and output folder, then click **Start**.
+
+Runtime data (session, cache, config, temp files) is kept in `%LOCALAPPDATA%\DouyinKeeper`, never next to the exe, and requires no administrator rights.
+
+### Run from source / build
+
+Requires Windows 10/11, Python 3.10+, and Chrome or Edge.
 
 ```bat
 python -m venv .venv
@@ -46,9 +56,16 @@ python -m venv .venv
 .venv\Scripts\python code\douyin_gui.py
 ```
 
-For a desktop shortcut, launch `code\douyin_gui.py` with `.venv\Scripts\pythonw.exe`.
+Build the complete single-file exe (output: `dist\DouyinKeeper.exe`):
 
-On first run the app opens Douyin — scan the QR code if you are not logged in. The session is stored in `code\chrome_profile_login` and reused afterwards.
+```bat
+python -m venv .build-venv
+.build-venv\Scripts\pip install -r code\requirements.txt pyinstaller
+.build-venv\Scripts\python build\build_exe.py
+.build-venv\Scripts\python build\verify_exe.py
+```
+
+`build\verify_exe.py` checks bundled dependencies, browser launch, GUI startup and the full worker pipeline.
 
 ---
 
@@ -56,7 +73,7 @@ On first run the app opens Douyin — scan the QR code if you are not logged in.
 
 1. Open the client;
 2. Pick **start / end date and time** (`YYYY-MM-DD` + `HH:MM`; the end minute is inclusive) or use a quick button;
-3. Choose the output folder (default `C:\Users\yo\Desktop\code`);
+3. Choose the output folder (default: the current user's Desktop; files are written to `Desktop\点赞视频_<start>_<end>\`);
 4. Tick **Re-fetch likes list** to refresh the cached list, or leave it unticked to reuse the cache;
 5. Click **Start**. The log pane shows progress; a summary pops up when done.
 
@@ -86,8 +103,9 @@ DouyinKeeper\
 ├── BLOG.md / BLOG.html     development notes
 ├── LICENSE                 MIT
 ├── screenshot\main.png     GUI first screen
-└── code\
+├── code\
     ├── douyin_gui.py       Tkinter desktop UI
+    ├── dk_entry.py         unified entry: GUI / frozen-exe worker dispatch
     ├── douyin_run.py       main pipeline: filter → download → manifest
     ├── douyin_likes.py     browser scraping, stream pick, cover/resolution helpers
     ├── finalize.py         scans files, builds manifest/summary
@@ -95,14 +113,18 @@ DouyinKeeper\
     ├── embed_covers.py     embed existing cover jpgs into mp4s
     ├── backfill_covers.py  fetch cover jpgs for an existing folder
     ├── redownload_h264.py  re-download H.264 originals
-    └── requirements.txt
+│   └── requirements.txt
+├── build\
+│   ├── build_exe.py        PyInstaller build script
+│   ├── verify_exe.py       pre-release exe self-check
+│   └── version_info.txt    Windows file version info
 ```
 
 ---
 
 ## How it works
 
-* **No signature forging** — Playwright drives real Chrome and reads the responses of `aweme/v1/web/aweme/favorite/`, `.../aweme/detail/` etc.; the page itself generates `a_bogus` and friends.
+* **No signature forging** — Playwright drives a real browser (Chrome first, Edge as fallback) and reads the responses of `aweme/v1/web/aweme/favorite/`, `.../aweme/detail/` etc.; the page itself generates `a_bogus` and friends.
 * **Stream choice** — prefers `video.play_addr_h264`; otherwise falls back to the highest `bit_rate` gear rated by short side; avoids the empty `play.php?ratio=` redirect.
 * **Cover** — written with `mutagen` into `moov/udta/meta/ilst/covr` without re-encoding. HEVC videos show no Explorer thumbnail without the HEVC extension, hence the H.264 preference.
 * **Image posts** — all images saved as JPG, caption burned in with Pillow.
@@ -112,7 +134,9 @@ DouyinKeeper\
 
 ## FAQ
 
-**Do I have to log in?** Yes — likes are account data. The session stays local in `code\chrome_profile_login`.
+**Do I have to log in?** Yes — likes are account data. The session stays local in `%LOCALAPPDATA%\DouyinKeeper\chrome_profile_login`.
+
+**Why is the exe 60+ MB?** It is the complete single-file build with the Python runtime, GUI, downloader and all dependencies inside. The old 9 MB "tiny launcher" required a separate Python install and dependencies, which broke for regular users, so it has been retired.
 
 **Will my account get banned?** The tool only reads your own visible data and never likes/follows/spams. Still, use it at a normal pace.
 

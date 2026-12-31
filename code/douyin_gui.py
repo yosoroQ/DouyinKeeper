@@ -3,9 +3,9 @@
 """
 抖音点赞视频下载器 —— 桌面 GUI 客户端
 
-主参数：日期区间（发布/点赞时间范围）
-输出目录：默认 C:\\Users\\yo\\Desktop\\code\\点赞视频_<start>_<end>\\
-依赖：同目录 .venv（已装 playwright / httpx / pillow / browser-cookie3）
+主参数：日期区间（点赞时间范围）
+输出目录：默认桌面\\点赞视频_<start>_<end>\\
+依赖：单文件 exe 已内置；源码运行需要 playwright / httpx / pillow / mutagen
 """
 import json
 import os
@@ -13,18 +13,47 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+FROZEN = bool(getattr(sys, "frozen", False))
 WS = Path(__file__).resolve().parent
 VENV_SITE = WS / ".venv" / "Lib" / "site-packages"
 
 
+def _data_dir():
+    """运行期数据（配置 / 缓存 / 登录态 / 临时文件）不放程序目录。
+
+    单文件 exe 解压目录是临时目录，程序也可能被放在 Program Files 这类
+    只读位置，因此统一放到当前用户的 LOCALAPPDATA。"""
+    env = os.environ.get("DOUYINKEEPER_DATA_DIR")
+    if env:
+        return Path(env)
+    base = os.environ.get("LOCALAPPDATA") or str(
+        Path.home() / "AppData" / "Local")
+    return Path(base) / "DouyinKeeper"
+
+
+def _default_out_root():
+    desktop = Path.home() / "Desktop"
+    if desktop.is_dir():
+        return desktop
+    return Path.home()
+
+
+DATA_DIR = _data_dir()
+CONFIG_DIR = DATA_DIR
+TMP_DIR = DATA_DIR / "tmp"
+
+
 def _pick_python():
     """子进程优先用项目自带的 .venv，其次用当前解释器。"""
+    if FROZEN:
+        return Path(sys.executable)
     cands = [WS / ".venv" / "Scripts" / "python.exe",
              WS.parent / ".venv" / "Scripts" / "python.exe",
              Path(sys.executable).with_name("python.exe")]
@@ -43,13 +72,12 @@ def _venv_site():
 
 
 PY = _pick_python()
-RUN_SCRIPT = WS / "douyin_run.py"
-FIN_SCRIPT = WS / "finalize.py"
-CACHE_FILE = WS / "douyin_likes" / "items_raw.json"
-PROFILE_DIR = WS / "chrome_profile_login"
-COOKIE_FILE = WS / "douyin_cookies.json"
-DEFAULT_OUT = r"C:\Users\yo\Desktop\code"
-CONFIG_FILE = WS / "gui_config.json"
+ENTRY_SCRIPT = WS / "dk_entry.py"
+CACHE_FILE = DATA_DIR / "items_raw.json"
+PROFILE_DIR = DATA_DIR / "chrome_profile_login"
+COOKIE_FILE = DATA_DIR / "douyin_cookies.json"
+DEFAULT_OUT = str(_default_out_root())
+CONFIG_FILE = CONFIG_DIR / "gui_config.json"
 
 BG = "#f5f6f8"
 ACCENT = "#fe2c55"
@@ -299,17 +327,28 @@ class App:
         self.progress_start()
 
         refresh = self.refresh_var.get()
-        threads = max(1, min(16, int(self.threads_var.get() or 8)))
-        cmd = [str(PY), str(RUN_SCRIPT),
-               "--out", str(out_dir),
-               "--start", f"{d0.isoformat()} {st}",
-               "--end", f"{d1.isoformat()} {et}",
-               "--threads", str(threads),
-               "--items-file", str(CACHE_FILE)]
+        try:
+            threads = max(1, min(16, int(self.threads_var.get() or 8)))
+        except Exception:
+            threads = 8
+        run_log = out_dir / "_worker_run.log"
+        try:
+            run_log.unlink()
+        except FileNotFoundError:
+            pass
+        except Exception:
+            pass
+        run_args = ["--out", str(out_dir),
+                    "--start", f"{d0.isoformat()} {st}",
+                    "--end", f"{d1.isoformat()} {et}",
+                    "--threads", str(threads),
+                    "--items-file", str(CACHE_FILE),
+                    "--cookie-file", str(COOKIE_FILE)]
         if refresh:
-            cmd += ["--user-data-dir", str(PROFILE_DIR)]
+            run_args += ["--user-data-dir", str(PROFILE_DIR)]
         else:
-            cmd += ["--reuse"]
+            run_args += ["--reuse"]
+        cmd = self._worker_cmd("run", run_args, run_log)
 
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
@@ -317,36 +356,87 @@ class App:
         self.status_var.set("准备中…")
         self._log(f"开始：{d0} {st} ~ {d1} {et}（结束时间含该分钟），输出到 {out_dir}")
         if refresh:
-            self._log("模式：重新抓取点赞列表（会打开 Chrome 窗口，请勿关闭窗口；"
+            self._log("模式：重新抓取点赞列表（会打开浏览器窗口，请勿关闭窗口；"
                       "若出现登录二维码请用抖音 App 扫码；抓取约需 1~4 分钟）")
             self._log("提示：抓取期间每 5 页会显示一次进度，抓完自动开始下载。")
         else:
             self._log("模式：使用上次抓到的点赞列表（很快）；如需更新列表请勾选“重新抓取点赞列表”。")
         self._log("命令: " + " ".join(cmd))
-        t = threading.Thread(target=self._worker, args=(cmd,), daemon=True)
+        t = threading.Thread(target=self._worker, args=(cmd, run_log), daemon=True)
         t.start()
 
-    def _worker(self, cmd):
+    def _worker_cmd(self, kind, args, log_path):
+        """单文件 exe 用自身当 worker；源码模式用当前 Python 跑 dk_entry.py。"""
+        if FROZEN:
+            return [sys.executable, "--worker", kind, "--log-file", str(log_path)] + args
+        return [str(PY), str(ENTRY_SCRIPT), "--worker", kind,
+                "--log-file", str(log_path)] + args
+
+    def _worker_env(self):
         env = os.environ.copy()
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
-        old_pp = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = str(_venv_site()) + ((os.pathsep + old_pp) if old_pp else "")
-        tmp_dir = WS / ".tmp"
+        env["DOUYINKEEPER_DATA_DIR"] = str(DATA_DIR)
+        site = _venv_site()
+        if not FROZEN and site.exists():
+            old_pp = env.get("PYTHONPATH", "")
+            env["PYTHONPATH"] = str(site) + ((os.pathsep + old_pp) if old_pp else "")
         try:
-            tmp_dir.mkdir(parents=True, exist_ok=True)
+            TMP_DIR.mkdir(parents=True, exist_ok=True)
         except Exception:
             pass
-        env["TEMP"] = str(tmp_dir)
-        env["TMP"] = str(tmp_dir)
+        env["TEMP"] = str(TMP_DIR)
+        env["TMP"] = str(TMP_DIR)
+        return env
+
+    def _tail_worker_log(self, log_path, proc):
+        """worker 是 --windowed exe 时没有 stdout，日志写入文件后在这里实时转发。"""
+        last = ""
+        fp = None
+        while True:
+            if fp is None:
+                try:
+                    fp = open(log_path, "r", encoding="utf-8", errors="replace")
+                except Exception:
+                    fp = None
+            if fp is not None:
+                try:
+                    line = fp.readline()
+                except Exception:
+                    line = ""
+                if line:
+                    last = line
+                    self.q.put(("log", line.rstrip("\r\n")))
+                    continue
+            if proc.poll() is not None:
+                # 进程退出后再把文件末尾读干净，避免漏掉最后几行。
+                if fp is not None:
+                    try:
+                        rest = fp.read()
+                    except Exception:
+                        rest = ""
+                    if rest:
+                        for ln in rest.splitlines():
+                            self.q.put(("log", ln))
+                break
+            time.sleep(0.08)
+        if fp is not None:
+            try:
+                fp.close()
+            except Exception:
+                pass
+        return last
+
+    def _run_worker_process(self, cmd, log_path, env):
         rc = -1
         try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            open(log_path, "a", encoding="utf-8").close()
             self.proc = subprocess.Popen(
-                cmd, cwd=str(WS), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
-                errors="replace", bufsize=1, env=env)
-            for line in self.proc.stdout:
-                self.q.put(("log", line.rstrip("\n")))
+                cmd, cwd=str(WS), stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                env=env, creationflags=(0x08000000 if os.name == "nt" else 0))
+            self._tail_worker_log(log_path, self.proc)
             rc = self.proc.wait()
             if rc != 0:
                 self.q.put(("log", f"[GUI] 子进程退出码 {rc}（详情见上方日志）"))
@@ -354,6 +444,11 @@ class App:
             self.q.put(("log", f"[GUI] 启动失败: {ex}"))
         finally:
             self.proc = None
+        return rc
+
+    def _worker(self, cmd, run_log):
+        env = self._worker_env()
+        rc = self._run_worker_process(cmd, run_log, env)
 
         if self._stopping:
             self.q.put(("done", rc, self.out_dir))
@@ -370,19 +465,16 @@ class App:
             return
 
         self.q.put(("log", "— 下载阶段结束，正在生成清单…"))
+        fin_log = self.out_dir / "_worker_finalize.log"
         try:
-            self.proc = subprocess.Popen(
-                [str(PY), str(FIN_SCRIPT), "--out", str(self.out_dir)],
-                cwd=str(WS), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
-                errors="replace", bufsize=1, env=env)
-            for line in self.proc.stdout:
-                self.q.put(("log", line.rstrip("\n")))
-            self.proc.wait()
+            fin_log.unlink()
+        except Exception:
+            pass
+        fin_cmd = self._worker_cmd("finalize", ["--out", str(self.out_dir)], fin_log)
+        try:
+            self._run_worker_process(fin_cmd, fin_log, env)
         except Exception as ex:
             self.q.put(("log", f"[GUI] 清单生成失败: {ex}"))
-        finally:
-            self.proc = None
         self.q.put(("done", rc, self.out_dir))
 
     def _stop(self):
@@ -405,6 +497,7 @@ class App:
         self.start_btn.configure(state="normal")
         self.stop_btn.configure(state="disabled")
         self.open_btn.configure(state="normal")
+        self._cleanup_worker_logs(out_dir)
 
         summary = ""
         if out_dir:
@@ -465,14 +558,23 @@ class App:
     @staticmethod
     def _advice_from_log(lines):
         text = "\n".join(lines)
+        if "ModuleNotFoundError" in text or "No module named" in text:
+            return ("运行环境缺少依赖。请到 GitHub Releases 下载最新版完整 "
+                    "DouyinKeeper.exe（已内置全部依赖），不要直接运行源码启动器。")
+        if "No such file or directory" in text and "douyin_gui" in text:
+            return "请下载最新版完整 DouyinKeeper.exe，单个文件即可直接运行。"
+        if ("Executable doesn't exist" in text or "无法启动浏览器" in text
+                or "浏览器渠道" in text):
+            return ("没有找到可用的 Chrome / Edge。请安装 Google Chrome 或 "
+                    "Microsoft Edge 后重试。")
         if "等待登录超时" in text or "未检测到登录态" in text:
-            return "请勾选“重新抓取点赞列表”后重新开始，在弹出的 Chrome 窗口里用抖音 App 扫码登录。"
+            return "请勾选“重新抓取点赞列表”后重新开始，在弹出的浏览器窗口里用抖音 App 扫码登录。"
         if "mkdtemp" in text or ("EPERM" in text and "playwright-artifacts" in text):
-            return "临时目录写入被拒。请重启客户端后重试（新版已改用工作区临时目录）。"
+            return "临时目录写入被拒。请重启客户端后重试（新版已改用用户目录下的临时文件夹）。"
         if "getaddrinfo" in text or "ConnectError" in text or "ProxyError" in text:
             return "网络连接失败：检查网络/代理后重试，已下载的文件会自动跳过。"
         if ("Target" in text and "closed" in text) or "browser has been closed" in text:
-            return "抓取时 Chrome 窗口被关闭了：重新开始，抓取期间不要关掉弹出的 Chrome 窗口。"
+            return "抓取时浏览器窗口被关闭了：重新开始，抓取期间不要关掉弹出的浏览器窗口。"
         if "PermissionError" in text or "Access is denied" in text or "拒绝访问" in text:
             return "文件写入被拒绝：确认输出目录可写，或换一个输出目录后重试。"
         if "未生成清单" in text:
@@ -486,6 +588,17 @@ class App:
         except Exception:
             pass
         self.log_fp = None
+
+    @staticmethod
+    def _cleanup_worker_logs(out_dir):
+        """worker 日志已实时写入 run.log，收尾时删掉临时文件。"""
+        if not out_dir:
+            return
+        for name in ("_worker_run.log", "_worker_finalize.log"):
+            try:
+                (Path(out_dir) / name).unlink()
+            except Exception:
+                pass
 
     def _open_out(self):
         target = self.out_dir
@@ -553,6 +666,7 @@ class App:
                     "抓取/下载还在进行中，关闭窗口会中断任务。\n确定要退出吗？"):
                 return
         try:
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
             CONFIG_FILE.write_text(json.dumps({
                 "start": self.start_var.get(),
                 "end": self.end_var.get(),
@@ -574,6 +688,11 @@ class App:
 
 def main():
     selftest = "--selftest" in sys.argv
+    selftest_file = None
+    if "--selftest-file" in sys.argv:
+        i = sys.argv.index("--selftest-file")
+        if i + 1 < len(sys.argv):
+            selftest_file = Path(sys.argv[i + 1])
     root = tk.Tk()
     app = App(root)
     root.protocol("WM_DELETE_WINDOW", app.on_close)
@@ -582,6 +701,13 @@ def main():
     root.mainloop()
     if selftest:
         print("SELFTEST_OK")
+        if selftest_file:
+            try:
+                selftest_file.parent.mkdir(parents=True, exist_ok=True)
+                selftest_file.write_text("SELFTEST_OK", encoding="utf-8")
+            except Exception:
+                pass
+    return 0
 
 
 if __name__ == "__main__":
