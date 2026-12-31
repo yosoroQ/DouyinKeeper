@@ -25,10 +25,14 @@ def stem_of(it):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(Path(__file__).parent / "douyin_likes"))
+    ap.add_argument("--selected-file", default=None,
+                    help="内部使用：选中作品清单 JSON 路径（默认 <out>/selected.json）")
     args = ap.parse_args()
     out = Path(args.out).resolve()
 
-    sel = json.loads((out / "selected.json").read_text(encoding="utf-8"))
+    selected_path = (Path(args.selected_file).resolve()
+                     if args.selected_file else out / "selected.json")
+    sel = json.loads(selected_path.read_text(encoding="utf-8"))
     vids = {p.stem: p for p in (out / "videos").glob("*.mp4")}
     imgs = {p.name: p for p in (out / "images").glob("*.jpg")}
 

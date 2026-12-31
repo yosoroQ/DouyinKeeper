@@ -18,7 +18,7 @@ DouyinKeeper fakes nothing: it launches a real browser (Chrome, falling back to 
 | **Image posts** | Every image is saved as jpg with the caption burned onto the bottom |
 | **Resume-friendly** | Existing files are skipped automatically; rerun a different range anytime |
 | **Cache & login** | The likes list is cached; when the session expires a browser QR login is shown |
-| **Logs** | Live log pane in the GUI, plus `run.log` and `manifest.csv` in the output folder |
+| **Logs & manifest** | Live log pane in the GUI; the output folder keeps only `manifest.csv` and `summary.txt` by default, with optional debug files from a UI checkbox |
 
 ---
 
@@ -30,7 +30,7 @@ DouyinKeeper fakes nothing: it launches a real browser (Chrome, falling back to 
 
 ## Download
 
-**Windows 10/11 x64 — [⬇ Download DouyinKeeper.exe](https://github.com/yosoroQ/DouyinKeeper/releases/download/v1.0.1/DouyinKeeper.exe)** (~63 MB, complete single-file build)
+**Windows 10/11 x64 — [⬇ Download DouyinKeeper.exe](https://github.com/yosoroQ/DouyinKeeper/releases/download/v1.0.2/DouyinKeeper.exe)** (~63 MB, complete single-file build)
 
 No Python, no pip, no source checkout required: download the exe and double-click it. The Python runtime, GUI, downloader and all dependencies are bundled inside.
 
@@ -75,7 +75,8 @@ python -m venv .build-venv
 2. Pick **start / end date and time** (`YYYY-MM-DD` + `HH:MM`; the end minute is inclusive) or use a quick button;
 3. Choose the output folder (default: the current user's Desktop; files are written to `Desktop\点赞视频_<start>_<end>\`);
 4. Tick **Re-fetch likes list** to refresh the cached list, or leave it unticked to reuse the cache;
-5. Click **Start**. The log pane shows progress; a summary pops up when done.
+5. Leave **Output debug files** unticked for normal use; tick it only when troubleshooting;
+6. Click **Start**. The log pane shows progress; a summary pops up when done.
 
 Output layout:
 
@@ -84,9 +85,10 @@ videos_<start>_<end>\
 ├── videos\        mp4 files (embedded cover)
 ├── images\        jpg files for image posts (caption burned in)
 ├── manifest.csv   date / author / caption / link / resolution / status
-├── summary.txt    totals
-└── run.log        full run log
+└── summary.txt    totals
 ```
+
+These are the only files written by default. Tick **Output debug files** in the GUI to additionally generate `run.log`, `manifest.json` and `selected.json` for troubleshooting.
 
 File names: `published_at_author_caption.mp4` (filename time is the publish time; filtering uses the like time).
 
@@ -128,7 +130,7 @@ DouyinKeeper\
 * **Stream choice** — prefers `video.play_addr_h264`; otherwise falls back to the highest `bit_rate` gear rated by short side; avoids the empty `play.php?ratio=` redirect.
 * **Cover** — written with `mutagen` into `moov/udta/meta/ilst/covr` without re-encoding. HEVC videos show no Explorer thumbnail without the HEVC extension, hence the H.264 preference.
 * **Image posts** — all images saved as JPG, caption burned in with Pillow.
-* **Robustness** — `TEMP` pointed at a writable folder (avoids `mkdtemp EPERM`), retries, fast-skip on failure, incremental manifest, `run.log`.
+* **Robustness** — `TEMP` pointed at a writable folder (avoids `mkdtemp EPERM`), retries, fast-skip on failure, incremental manifest; logs are shown live in the GUI and `run.log` is saved only when debug files are enabled.
 
 ---
 
@@ -137,6 +139,8 @@ DouyinKeeper\
 **Do I have to log in?** Yes — likes are account data. The session stays local in `%LOCALAPPDATA%\DouyinKeeper\chrome_profile_login`.
 
 **Why is the exe 60+ MB?** It is the complete single-file build with the Python runtime, GUI, downloader and all dependencies inside. The old 9 MB "tiny launcher" required a separate Python install and dependencies, which broke for regular users, so it has been retired.
+
+**Why does the output folder only contain `manifest.csv` and `summary.txt`?** That is the default clean mode. `run.log`, `manifest.json` and `selected.json` are generated only when **Output debug files** is ticked in the GUI.
 
 **Will my account get banned?** The tool only reads your own visible data and never likes/follows/spams. Still, use it at a normal pace.
 

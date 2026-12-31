@@ -48,6 +48,7 @@ def _default_out_root():
 DATA_DIR = _data_dir()
 CONFIG_DIR = DATA_DIR
 TMP_DIR = DATA_DIR / "tmp"
+LOG_DIR = DATA_DIR / "logs"
 
 
 def _pick_python():
@@ -195,6 +196,12 @@ class App:
                     textvariable=self.threads_var).pack(side="left", padx=(6, 16))
         ttk.Label(row3, text="（网络不稳定时调小）", foreground="#888").pack(side="left")
 
+        self.debug_var = tk.BooleanVar(value=bool(self.cfg.get("debug_files", False)))
+        ttk.Checkbutton(
+            box3,
+            text="输出调试文件（run.log / manifest.json / selected.json，排查问题时勾选）",
+            variable=self.debug_var).pack(anchor="w", pady=(6, 0))
+
         # 按钮区
         btn = ttk.Frame(main)
         btn.pack(fill="x", pady=(0, 8))
@@ -312,11 +319,32 @@ class App:
             return
 
         self.out_dir = out_dir
-        # 每次运行都在输出目录留一份 run.log，方便回看
+        self.run_debug = bool(self.debug_var.get())
+        self.selected_file = (
+            (out_dir / "selected.json") if self.run_debug
+            else (TMP_DIR / f"selected_{os.getpid()}.json"))
+        try:
+            self.selected_file.unlink()
+        except Exception:
+            pass
+        if not self.run_debug:
+            # 同一输出目录可能留有旧版本/上次调试的产物，默认模式下清掉
+            for name in ("run.log", "manifest.json", "selected.json"):
+                try:
+                    (out_dir / name).unlink()
+                except Exception:
+                    pass
+        try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+        # 默认日志只写到用户目录（输出目录保持干净）；勾选调试时才写 run.log
         try:
             if self.log_fp:
                 self.log_fp.close()
-            self.log_fp = open(out_dir / "run.log", "w", encoding="utf-8")
+            ui_log = ((out_dir / "run.log") if self.run_debug
+                      else (LOG_DIR / "last_run.log"))
+            self.log_fp = open(ui_log, "w", encoding="utf-8")
         except Exception:
             self.log_fp = None
         self.running = True
@@ -331,7 +359,7 @@ class App:
             threads = max(1, min(16, int(self.threads_var.get() or 8)))
         except Exception:
             threads = 8
-        run_log = out_dir / "_worker_run.log"
+        run_log = LOG_DIR / "worker_run.log"
         try:
             run_log.unlink()
         except FileNotFoundError:
@@ -343,7 +371,10 @@ class App:
                     "--end", f"{d1.isoformat()} {et}",
                     "--threads", str(threads),
                     "--items-file", str(CACHE_FILE),
-                    "--cookie-file", str(COOKIE_FILE)]
+                    "--cookie-file", str(COOKIE_FILE),
+                    "--selected-file", str(self.selected_file)]
+        if self.run_debug:
+            run_args += ["--debug-files"]
         if refresh:
             run_args += ["--user-data-dir", str(PROFILE_DIR)]
         else:
@@ -456,7 +487,8 @@ class App:
 
         sel_ok = False
         try:
-            sel_ok = (self.out_dir / "selected.json").exists()
+            selected = getattr(self, "selected_file", None)
+            sel_ok = bool(selected and Path(selected).exists())
         except Exception:
             pass
         if not sel_ok:
@@ -465,12 +497,18 @@ class App:
             return
 
         self.q.put(("log", "— 下载阶段结束，正在生成清单…"))
-        fin_log = self.out_dir / "_worker_finalize.log"
+        try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+        fin_log = LOG_DIR / "worker_finalize.log"
         try:
             fin_log.unlink()
         except Exception:
             pass
-        fin_cmd = self._worker_cmd("finalize", ["--out", str(self.out_dir)], fin_log)
+        fin_args = ["--out", str(self.out_dir),
+                    "--selected-file", str(getattr(self, "selected_file", ""))]
+        fin_cmd = self._worker_cmd("finalize", fin_args, fin_log)
         try:
             self._run_worker_process(fin_cmd, fin_log, env)
         except Exception as ex:
@@ -498,6 +536,7 @@ class App:
         self.stop_btn.configure(state="disabled")
         self.open_btn.configure(state="normal")
         self._cleanup_worker_logs(out_dir)
+        self._cleanup_selected_file()
 
         summary = ""
         if out_dir:
@@ -531,7 +570,9 @@ class App:
             messagebox.showinfo(
                 "下载完成",
                 "下载完成！\n\n" + head +
-                f"\n\n输出目录：\n{out_dir}\n\n日志已保存在输出目录的 run.log")
+                f"\n\n输出目录：\n{out_dir}" +
+                ("\n\n日志已保存在输出目录的 run.log"
+                 if getattr(self, "run_debug", False) else ""))
         elif summary:
             self.status_var.set(f"完成（{missing} 个作品缺失）")
             head = "\n".join(summary.splitlines()[:6])
@@ -539,7 +580,9 @@ class App:
             msg = "有部分作品没下载成功。\n\n" + head
             if tail:
                 msg += "\n\n最后几行日志：\n" + tail
-            msg += f"\n\n输出目录：\n{out_dir}\n日志文件：run.log"
+            msg += f"\n\n输出目录：\n{out_dir}"
+            msg += ("\n日志文件：run.log" if getattr(self, "run_debug", False)
+                    else "\n如需日志，请勾选“输出调试文件”后重试。")
             messagebox.showwarning("部分完成", msg)
         else:
             self.status_var.set("失败")
@@ -551,7 +594,9 @@ class App:
             advice = self._advice_from_log(log_lines)
             msg = ("运行失败。\n\n失败原因：\n" + (reason or "(日志为空)")
                    + "\n\n解决办法：\n" + advice
-                   + f"\n\n输出目录：\n{out_dir}\n日志文件：run.log")
+                   + f"\n\n输出目录：\n{out_dir}")
+            msg += ("\n日志文件：run.log" if getattr(self, "run_debug", False)
+                    else "\n如需排查，请勾选“输出调试文件”后重试。")
             messagebox.showerror("运行失败", msg)
         self._close_log()
 
@@ -579,7 +624,8 @@ class App:
             return "文件写入被拒绝：确认输出目录可写，或换一个输出目录后重试。"
         if "未生成清单" in text:
             return "下载/抓取阶段失败：请查看上方日志里以【!!】开头的那一行，按其中原因处理；或重试一次。"
-        return "请重试一次；若仍失败，把上面日志或输出目录里的 run.log 发给技术人员。"
+        return ("请重试一次；若仍失败，请在选项里勾选“输出调试文件”后重试，"
+                "并把输出目录里的 run.log 发给技术人员。")
 
     def _close_log(self):
         try:
@@ -591,14 +637,29 @@ class App:
 
     @staticmethod
     def _cleanup_worker_logs(out_dir):
-        """worker 日志已实时写入 run.log，收尾时删掉临时文件。"""
-        if not out_dir:
-            return
-        for name in ("_worker_run.log", "_worker_finalize.log"):
+        """worker 日志已实时写入界面日志，收尾时删掉内部临时文件。"""
+        paths = [LOG_DIR / "worker_run.log", LOG_DIR / "worker_finalize.log"]
+        if out_dir:
+            # 清理旧版本留在输出目录的临时 worker 日志
+            paths += [Path(out_dir) / "_worker_run.log",
+                      Path(out_dir) / "_worker_finalize.log"]
+        for p in paths:
             try:
-                (Path(out_dir) / name).unlink()
+                p.unlink()
             except Exception:
                 pass
+
+    def _cleanup_selected_file(self):
+        """selected.json 默认只是内部中间文件；勾选调试时才保留在输出目录。"""
+        if getattr(self, "run_debug", False):
+            return
+        p = getattr(self, "selected_file", None)
+        if not p:
+            return
+        try:
+            Path(p).unlink()
+        except Exception:
+            pass
 
     def _open_out(self):
         target = self.out_dir
@@ -674,6 +735,7 @@ class App:
                 "end_time": self.end_time_var.get(),
                 "out": self.out_var.get(),
                 "threads": int(self.threads_var.get()),
+                "debug_files": bool(self.debug_var.get()),
             }, ensure_ascii=False, indent=1), encoding="utf-8")
         except Exception:
             pass

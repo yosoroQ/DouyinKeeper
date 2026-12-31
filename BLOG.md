@@ -69,6 +69,11 @@ playwright / httpx / Pillow / mutagen 一起打进单文件 exe（约 63 MB）�
 带 `--worker` 参数启动子进程，子进程日志写文件后由 GUI 实时转发；运行数据（登录态、缓存、配置、临时文件）
 移到 `%LOCALAPPDATA%\DouyinKeeper`，默认输出改为当前用户桌面；Chrome 不可用时自动回退 Edge。
 普通用户只需要下载一个 exe，双击即可运行。
+
+v1.0.2 继续给普通用户减负：输出目录默认只保留 `manifest.csv` 和 `summary.txt`，
+`run.log`、`manifest.json`、`selected.json` 只有在界面勾选“输出调试文件”时才生成。
+`selected.json` 同时充当下载阶段与清单生成阶段之间的中间文件，默认放在用户目录的临时位置，
+由 `--selected-file` 传给 `finalize.py`，收尾后自动删除。
 ## License
 
 MIT。详见 [LICENSE](LICENSE)。

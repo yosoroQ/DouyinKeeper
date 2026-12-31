@@ -670,7 +670,7 @@ def main():
     return 0 if err == 0 else 1
 
 
-def write_manifest(out: Path, sel, results):
+def write_manifest(out: Path, sel, results, write_json=True):
     by_aweme = {}
     for r in results:
         by_aweme.setdefault(r[4], []).append(r)
@@ -693,11 +693,12 @@ def write_manifest(out: Path, sel, results):
                 w.writerow([dt.strftime("%Y-%m-%d %H:%M"), author, desc, aid,
                             f"https://www.douyin.com/video/{aid}", kind,
                             str(r[2]), str(r[5]), r[0], r[6]])
-    (out / "manifest.json").write_text(
-        json.dumps([{k: v for k, v in it.items() if k in
-                     ("aweme_id", "desc", "create_time", "author", "images")}
-                    for it in sel], ensure_ascii=False, indent=1),
-        encoding="utf-8")
+    if write_json:
+        (out / "manifest.json").write_text(
+            json.dumps([{k: v for k, v in it.items() if k in
+                         ("aweme_id", "desc", "create_time", "author", "images")}
+                        for it in sel], ensure_ascii=False, indent=1),
+            encoding="utf-8")
 
 
 if __name__ == "__main__":

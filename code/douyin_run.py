@@ -138,6 +138,10 @@ def main():
     ap.add_argument("--reuse", action="store_true")
     ap.add_argument("--items-file", default=None,
                     help="点赞列表缓存 JSON 路径（默认写/读 <out>/items_raw.json）")
+    ap.add_argument("--selected-file", default=None,
+                    help="内部使用：选中作品清单 JSON 路径（默认 <out>/selected.json）")
+    ap.add_argument("--debug-files", action="store_true",
+                    help="输出 manifest.json 等排查用文件")
     ap.add_argument("--cookie-file", default="douyin_cookies.json")
     ap.add_argument("--user-data-dir", default=None)
     ap.add_argument("--channel", default="chrome")
@@ -217,11 +221,14 @@ def main():
         sel.sort(key=lambda x: x.get("create_time", 0))
     log(f"命中 {len(sel)} 条（区间外 {skipped} 条，"
         f"{'按点赞时间' if n_like_bounds else '按发布时间'}）")
-    (out / "selected.json").write_text(json.dumps(sel, ensure_ascii=False),
-                                       encoding="utf-8")
+    selected_path = (Path(args.selected_file).resolve()
+                     if args.selected_file else out / "selected.json")
+    selected_path.parent.mkdir(parents=True, exist_ok=True)
+    selected_path.write_text(json.dumps(sel, ensure_ascii=False),
+                             encoding="utf-8")
 
     if not sel:
-        write_manifest(out, [], [])
+        write_manifest(out, [], [], write_json=args.debug_files)
         return 0
 
     tasks = build_tasks(sel, out)
@@ -277,12 +284,12 @@ def main():
             log(f"[{i}/{len(tasks)}] {mark} {r[2].name[:70]}  {r[6]}")
             if i % 50 == 0:
                 try:
-                    write_manifest(out, sel, results)
+                    write_manifest(out, sel, results, write_json=args.debug_files)
                 except Exception:
                     pass
                 log(f"  ...进度 {i}/{len(tasks)}  用时 {int(time.time()-start)}s")
 
-    write_manifest(out, sel, results)
+    write_manifest(out, sel, results, write_json=args.debug_files)
     ok = sum(1 for r in results if r[0] == "ok")
     err = sum(1 for r in results if r[0] == "err")
     skip = sum(1 for r in results if r[0] == "skip")

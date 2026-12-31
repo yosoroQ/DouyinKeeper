@@ -68,6 +68,7 @@ a{color:#0b62d6}
 <h2>打包 exe：从“轻量启动器”到单文件完整版</h2>
 <p>v1.0.0 只把 <code>code/launcher.py</code> 打成约 9 MB 的启动器，默认用户本机已有项目源码、Python 和依赖。普通用户从 Release 下载后必然遇到“找不到 douyin_gui.py”，就算手动挪对位置，也会在抓取时遇到 <code>ModuleNotFoundError: No module named 'playwright'</code>——这不是用户操作问题，而是启动器方案本身不完整。</p>
 <p>v1.0.1 改用 PyInstaller 把 <code>code/dk_entry.py</code> 连同 Python 解释器、项目源码和 playwright / httpx / Pillow / mutagen 一起打进单文件 exe（约 63 MB）。冻结模式下 GUI 用 exe 自身带 <code>--worker</code> 参数启动子进程，子进程日志写文件后由 GUI 实时转发；运行数据（登录态、缓存、配置、临时文件）移到 <code>%LOCALAPPDATA%\DouyinKeeper</code>，默认输出改为当前用户桌面；Chrome 不可用时自动回退 Edge。普通用户只需要下载一个 exe，双击即可运行。</p>
+<p>v1.0.2 继续给普通用户减负：输出目录默认只保留 <code>manifest.csv</code> 和 <code>summary.txt</code>，<code>run.log</code>、<code>manifest.json</code>、<code>selected.json</code> 只有在界面勾选“输出调试文件”时才生成。<code>selected.json</code> 同时充当下载阶段与清单生成阶段之间的中间文件，默认放在用户目录的临时位置，由 <code>--selected-file</code> 传给 <code>finalize.py</code>，收尾后自动删除。</p>
 <h2>License</h2>
 <p>MIT。详见 <a href="LICENSE">LICENSE</a>。</p>
 </body>
